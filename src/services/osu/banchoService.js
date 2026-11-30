@@ -33,21 +33,200 @@ const bancho = new BanchoClient({
     apiKey: process.env.OSU_API_KEY
 });
 
-// 🛡️ Đăng ký listener bắt lỗi toàn cục cho Bancho client ngay từ đầu
-// Tránh lỗi DNS resolution (getaddrinfo EAI_AGAIN osu.ppy.sh / irc.ppy.sh) làm bùng phát Uncaught Exception
-bancho.on('error', (err) => {
-    console.error('❌ [Bancho IRC Error]:', err?.message || err);
-    sendAdminDebugLog('ERROR', 'Bancho IRC Error', err?.message || String(err), { stack: err?.stack });
-    if (bancho && typeof bancho.isConnected === 'function' && !bancho.isConnected()) {
-        isConnected = false;
-        connectPromise = null;
-    }
-});
+const RECONNECT_INITIAL_DELAY_MS = 2000;
+const RECONNECT_MAX_DELAY_MS = 32000;
 
+export const CONNECTION_STATES = {
+    IDLE: 'idle',
+    CONNECTING: 'connecting',
+    CONNECTED: 'connected'
+};
+
+let connectionState = CONNECTION_STATES.IDLE;
 let isConnected = false;
 let connectPromise = null;
 let isListenersAttached = false;
+let reconnectAttempts = 0;
+let reconnectTimer = null;
+let isReconnecting = false;
 const attachedChannels = new Set();
+const clientStateMap = new WeakMap();
+
+export function getBanchoConnectionState(client = bancho) {
+    if (!client || client === bancho) return connectionState;
+    return clientStateMap.get(client) || CONNECTION_STATES.IDLE;
+}
+
+function setClientConnectionState(client, nextState) {
+    if (client && typeof client === 'object') {
+        clientStateMap.set(client, nextState);
+    }
+    if (!client || client === bancho) {
+        connectionState = nextState;
+        isConnected = nextState === CONNECTION_STATES.CONNECTED;
+    }
+}
+
+export function isBanchoClientConnected(client = bancho) {
+    return Boolean(client && typeof client.isConnected === 'function' && client.isConnected());
+}
+
+export function isBanchoClientConnecting(client = bancho) {
+    if (!client) return false;
+    if (typeof client.isConnecting === 'function' && client.isConnecting()) return true;
+    return client.connectState === 'CONNECTING' || client.connectState === 1;
+}
+
+export function calculateReconnectDelay(attempt, initialDelayMs = RECONNECT_INITIAL_DELAY_MS, maxDelayMs = RECONNECT_MAX_DELAY_MS) {
+    const safeAttempt = Math.max(0, Number(attempt) || 0);
+    return Math.min(initialDelayMs * Math.pow(2, safeAttempt), maxDelayMs);
+}
+
+function clearReconnectState() {
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+    reconnectAttempts = 0;
+    isReconnecting = false;
+}
+
+/**
+ * Bao bọc kết nối an toàn với State Machine (idle -> connecting -> connected):
+ * - Chỉ thực thi connect() khi trạng thái là 'idle'.
+ * - Bọc toàn bộ trong try-catch để không bao giờ phát sinh Unhandled Promise Rejection.
+ */
+export async function safeConnect(client = bancho) {
+    if (!client) {
+        console.error('❌ [Bancho SafeConnect] Client chưa được khởi tạo.');
+        return false;
+    }
+
+    try {
+        // Đồng bộ trạng thái thực tế của socket nếu đã kết nối sẵn
+        if (isBanchoClientConnected(client)) {
+            setClientConnectionState(client, CONNECTION_STATES.CONNECTED);
+            if (client === bancho) clearReconnectState();
+            return true;
+        }
+
+        const currentState = getBanchoConnectionState(client);
+        // Guard clause: nếu đang 'connected' hoặc 'connecting' thì chặn gọi connect() trùng lặp
+        if (currentState === CONNECTION_STATES.CONNECTED || currentState === CONNECTION_STATES.CONNECTING) {
+            return false;
+        }
+
+        // Chỉ thực thi kết nối khi trạng thái là 'idle'
+        setClientConnectionState(client, CONNECTION_STATES.CONNECTING);
+
+        if (isBanchoClientConnecting(client) && typeof client.disconnect === 'function') {
+            try {
+                await client.disconnect();
+            } catch {}
+            await new Promise(resolve => setTimeout(resolve, 300));
+        }
+
+        await client.connect();
+        setClientConnectionState(client, CONNECTION_STATES.CONNECTED);
+        if (client === bancho) clearReconnectState();
+        return true;
+    } catch (err) {
+        const msg = String(err?.message || err || '');
+        if (/already connected|already connecting/i.test(msg)) {
+            if (isBanchoClientConnected(client)) {
+                setClientConnectionState(client, CONNECTION_STATES.CONNECTED);
+                if (client === bancho) clearReconnectState();
+                return true;
+            }
+            if (typeof client.disconnect === 'function') {
+                try {
+                    await client.disconnect();
+                } catch {}
+            }
+        }
+        setClientConnectionState(client, CONNECTION_STATES.IDLE);
+        console.error('❌ [Bancho SafeConnect Error]:', msg, err?.stack || '');
+        return false;
+    }
+}
+
+function scheduleBanchoReconnect(reason = 'Unknown') {
+    const isMultiEnabled = botConfig.osuMultiplayer?.enabled;
+    const isNormalEnabled = botConfig.osuMultiplayer?.normalRooms;
+    const is247Enabled = botConfig.osuMultiplayer?.community247Rooms;
+    const isPmAssistantEnabled = Boolean(botConfig.osuPmAssistant?.enabled);
+
+    if (!isPmAssistantEnabled && (!isMultiEnabled || (!isNormalEnabled && !is247Enabled))) {
+        return;
+    }
+
+    if (isBanchoClientConnected(bancho)) {
+        setClientConnectionState(bancho, CONNECTION_STATES.CONNECTED);
+        clearReconnectState();
+        return;
+    }
+
+    if (connectionState === CONNECTION_STATES.CONNECTING || reconnectTimer || isReconnecting || connectPromise) {
+        return;
+    }
+
+    const delay = calculateReconnectDelay(reconnectAttempts);
+    const attemptNum = reconnectAttempts + 1;
+    console.warn(`🔄 [Bancho IRC Reconnect] Lý do: "${reason}". Lên lịch kết nối lại lần #${attemptNum} sau ${Math.round(delay / 1000)}s...`);
+
+    reconnectTimer = setTimeout(async () => {
+        reconnectTimer = null;
+        if (isBanchoClientConnected(bancho)) {
+            setClientConnectionState(bancho, CONNECTION_STATES.CONNECTED);
+            clearReconnectState();
+            return;
+        }
+
+        isReconnecting = true;
+        reconnectAttempts++;
+        setClientConnectionState(bancho, CONNECTION_STATES.IDLE);
+
+        try {
+            await initBancho();
+            if (isBanchoClientConnected(bancho)) {
+                console.log(`✅ [Bancho IRC Reconnect] Đã khôi phục kết nối thành công ở lần thử #${attemptNum}!`);
+                clearReconnectState();
+                return;
+            }
+        } catch (recErr) {
+            console.error(`❌ [Bancho IRC Reconnect] Lần thử #${attemptNum} thất bại:`, recErr?.message || recErr);
+        }
+
+        isReconnecting = false;
+        scheduleBanchoReconnect('Reconnect attempt failed');
+    }, delay);
+}
+
+// 🛡️ Đăng ký listener bắt lỗi toàn cục cho Bancho client ngay từ đầu
+// Tránh lỗi DNS resolution (getaddrinfo EAI_AGAIN osu.ppy.sh / irc.ppy.sh) hoặc Timeout làm bùng phát Uncaught Exception
+bancho.on('error', (err) => {
+    const errMsg = String(err?.message || err || '');
+
+    if (/already connected|already connecting/i.test(errMsg) && isBanchoClientConnected(bancho)) {
+        setClientConnectionState(bancho, CONNECTION_STATES.CONNECTED);
+        console.warn('ℹ️ [Bancho IRC] Client đã kết nối sẵn, bỏ qua lỗi trạng thái trùng.');
+        return;
+    }
+
+    console.error('❌ [Bancho IRC Error]:', errMsg);
+    sendAdminDebugLog('ERROR', 'Bancho IRC Error', errMsg, { stack: err?.stack });
+
+    const isTimeoutOrNetErr = /timeout|eai_again|etimedout|econnreset|enotfound|disconnected/i.test(errMsg);
+    const isSocketDisconnected = bancho && typeof bancho.isConnected === 'function' && !bancho.isConnected();
+
+    if (isTimeoutOrNetErr || isSocketDisconnected) {
+        isConnected = false;
+        if (!connectPromise) {
+            setClientConnectionState(bancho, CONNECTION_STATES.IDLE);
+            scheduleBanchoReconnect(errMsg || 'Bancho error');
+        }
+    }
+});
 
 export const activeLobbies = new Map();
 const channelCooldowns = new Map();
@@ -294,19 +473,34 @@ export async function initBancho() {
         console.log('⚡ [Master Control Panel] Tính năng Osu Multiplayer & PM Assistant đang TẮT!');
         return null;
     }
-    if (isConnected && bancho && typeof bancho.isConnected === 'function' && bancho.isConnected()) {
+
+    if (connectionState === CONNECTION_STATES.CONNECTED && isBanchoClientConnected(bancho)) {
         return bancho;
     }
-    if (bancho && typeof bancho.isConnected === 'function' && !bancho.isConnected()) {
-        isConnected = false;
-        connectPromise = null;
+
+    if (connectionState === CONNECTION_STATES.CONNECTING && connectPromise) {
+        return connectPromise;
     }
+
+    if (isBanchoClientConnected(bancho)) {
+        setClientConnectionState(bancho, CONNECTION_STATES.CONNECTED);
+        return bancho;
+    }
+
     if (connectPromise) return connectPromise;
 
+    if (connectionState !== CONNECTION_STATES.IDLE) {
+        setClientConnectionState(bancho, CONNECTION_STATES.IDLE);
+    }
+
+    let justConnected = false;
     connectPromise = (async () => {
         try {
-            await bancho.connect();
-            isConnected = true;
+            const ok = await safeConnect(bancho);
+            if (!ok) {
+                throw new Error('safeConnect failed without exception');
+            }
+            justConnected = true;
             console.log('✅ Đã kết nối thành công tới osu! Bancho IRC!');
 
             if (!isListenersAttached) {
@@ -318,50 +512,62 @@ export async function initBancho() {
                 bancho.on('PM', handleBanchoPM);
                 bancho.on('CM', handleInGameChat);
                 bancho.on('disconnected', (err) => {
-                    console.warn('⚠️ [Bancho IRC] Đã ngắt kết nối khỏi Bancho IRC:', err?.message || 'Disconnected');
-                    sendAdminDebugLog('WARN', 'Bancho IRC bị ngắt kết nối', err?.message || 'Disconnected');
-                    isConnected = false;
+                    const reason = err?.message || 'Disconnected';
+                    console.warn('⚠️ [Bancho IRC] Đã ngắt kết nối khỏi Bancho IRC:', reason);
+                    sendAdminDebugLog('WARN', 'Bancho IRC bị ngắt kết nối', reason);
+                    setClientConnectionState(bancho, CONNECTION_STATES.IDLE);
                     connectPromise = null;
+                    scheduleBanchoReconnect(reason);
                 });
-            }
-
-            // Khôi phục phòng 24/7 từ storage CHỈ KHI tính năng community247Rooms được BẬT
-            if (is247Enabled) {
-                console.log('🌐 [Bancho IRC] Đang khôi phục các phòng 24/7 Cộng Đồng...');
-                const stored247Rooms = loadMulti247Rooms();
-                for (const matchId of Object.keys(stored247Rooms)) {
-                    if (!activeLobbies.has(matchId)) {
-                        activeLobbies.set(matchId, {
-                            matchId: String(matchId),
-                            ownerId: stored247Rooms[matchId].ownerDiscordId,
-                            createdAt: stored247Rooms[matchId].createdAt || Date.now()
-                        });
-                    }
-                }
-
-                for (const [matchId] of activeLobbies.entries()) {
-                    await forceJoinLobby(matchId);
-                }
-
-                // 💓 Bật Vòng lặp Keep-Alive giữ phòng 24/7 không bị Bancho tự đóng
-                if (botConfig.osuMultiplayer?.keepAliveHeartbeat) {
-                    start247KeepAliveLoop(bancho);
-                }
-            } else {
-                console.log('ℹ️ [Bancho IRC] Tính năng Phòng 24/7 đang TẮT trên instance này.');
             }
 
             return bancho;
         } catch (err) {
-            isConnected = false;
-            connectPromise = null;
-            console.error('❌ Lỗi kết nối Bancho IRC:', err.message || err);
-            sendAdminDebugLog('ERROR', 'Không thể kết nối Bancho IRC', err.message || String(err), { stack: err?.stack });
+            setClientConnectionState(bancho, CONNECTION_STATES.IDLE);
+            const errMsg = err?.message || String(err || 'Connect failed');
+            console.error('❌ Lỗi kết nối Bancho IRC:', errMsg);
+            sendAdminDebugLog('ERROR', 'Không thể kết nối Bancho IRC', errMsg, { stack: err?.stack });
+            if (!isReconnecting) {
+                scheduleBanchoReconnect(errMsg);
+            }
             return bancho;
+        } finally {
+            connectPromise = null;
+            if (!isBanchoClientConnected(bancho) && connectionState !== CONNECTION_STATES.IDLE) {
+                setClientConnectionState(bancho, CONNECTION_STATES.IDLE);
+            }
         }
     })();
 
-    return connectPromise;
+    const client = await connectPromise;
+
+    // Khôi phục phòng 24/7 bên ngoài connectPromise để forceJoinLobby không bao giờ tạo vòng chờ Promise
+    if (justConnected && is247Enabled && isBanchoClientConnected(bancho)) {
+        console.log('🌐 [Bancho IRC] Đang khôi phục các phòng 24/7 Cộng Đồng...');
+        const stored247Rooms = loadMulti247Rooms();
+        for (const matchId of Object.keys(stored247Rooms)) {
+            if (!activeLobbies.has(matchId)) {
+                activeLobbies.set(matchId, {
+                    matchId: String(matchId),
+                    ownerId: stored247Rooms[matchId].ownerDiscordId,
+                    createdAt: stored247Rooms[matchId].createdAt || Date.now()
+                });
+            }
+        }
+
+        for (const [matchId] of activeLobbies.entries()) {
+            await forceJoinLobby(matchId);
+        }
+
+        // 💓 Bật Vòng lặp Keep-Alive giữ phòng 24/7 không bị Bancho tự đóng
+        if (botConfig.osuMultiplayer?.keepAliveHeartbeat) {
+            start247KeepAliveLoop(bancho);
+        }
+    } else if (justConnected && !is247Enabled) {
+        console.log('ℹ️ [Bancho IRC] Tính năng Phòng 24/7 đang TẮT trên instance này.');
+    }
+
+    return client;
 }
 
 export async function fetchBeatmapData(beatmapId) {

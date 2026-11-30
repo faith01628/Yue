@@ -22,18 +22,54 @@ function parseArchitectReply(raw) {
     }
 }
 
-async function fetchThreadHistoryText(channel, limit = 15) {
+async function fetchThreadHistoryText(channel, limit = 25) {
     try {
         if (!channel?.messages?.fetch) return '';
         const fetched = await channel.messages.fetch({ limit });
         return Array.from(fetched.values())
             .reverse()
+            .filter(m => {
+                const text = (m.content || '').trim().toLowerCase();
+                return !['.done', '.spec', '.reject'].includes(text);
+            })
             .map(m => `${m.author?.bot ? 'Yue' : (m.author?.username || 'Katashi')}: ${m.content || '[Embed]'}`)
             .join('\n')
-            .slice(0, 2500);
+            .slice(0, 3000);
     } catch {
         return '';
     }
+}
+
+async function synthesizeFinalThreadSpec(message, threadProposal, cfg) {
+    const threadHistory = await fetchThreadHistoryText(message.channel, 25);
+    const { repo, branch, codeContext } = await gatherCodeContextForTopic(`${threadProposal.title} ${threadProposal.analysis}`, cfg);
+
+    try {
+        const rawRes = await askYue(
+            `dev_spec_${threadProposal.id}`,
+            message.author.username,
+            'Hãy tổng hợp lại ĐẦY ĐỦ đề xuất ban đầu kết hợp với toàn bộ ý kiến bổ sung và thống nhất mới nhất trong Thread này thành một khối Copy-Paste Prompt [YUE UPGRADE TASK] hoàn chỉnh nhất.',
+            null,
+            false,
+            {
+                mode: 'dev_architect',
+                repo,
+                branch,
+                topic: threadProposal.title,
+                proposalSummary: `${threadProposal.analysis}\n\n[BẢN PROMPT BAN ĐẦU]:\n${threadProposal.copyPastePrompt || ''}`,
+                codeContext,
+                threadHistory
+            }
+        );
+        const parsed = parseArchitectReply(rawRes);
+        if (parsed?.copyPastePrompt && parsed.copyPastePrompt.trim()) {
+            return parsed.copyPastePrompt.trim();
+        }
+    } catch (err) {
+        console.warn('[SelfEvolution Spec Synth Fallback]:', err.message);
+    }
+
+    return threadProposal.copyPastePrompt;
 }
 
 /**
@@ -144,21 +180,7 @@ export async function handleEvolutionMessage(message, client) {
 
     if (firstWord === '.spec') {
         await message.channel.sendTyping();
-        const threadHistory = await fetchThreadHistoryText(message.channel, 20);
-        const { repo, branch, codeContext } = await gatherCodeContextForTopic(`${threadProposal.title} ${threadProposal.analysis}`, cfg);
-
-        const rawRes = await askYue(`dev_spec_${threadProposal.id}`, message.author.username, 'Tổng hợp toàn bộ thảo luận thành bản Copy-Paste Prompt cuối cùng để triển khai ngay.', null, false, {
-            mode: 'dev_architect',
-            repo,
-            branch,
-            topic: threadProposal.title,
-            proposalSummary: threadProposal.analysis,
-            codeContext,
-            threadHistory
-        });
-        const parsed = parseArchitectReply(rawRes);
-        const finalPrompt = parsed?.copyPastePrompt || threadProposal.copyPastePrompt;
-
+        const finalPrompt = await synthesizeFinalThreadSpec(message, threadProposal, cfg);
         updateProposalStatus(threadProposal.id, 'discussing', { copyPastePrompt: finalPrompt });
         await message.reply(`📋 **Bản Spec chốt cuối cùng (Copy-Paste ngay):**\n\`\`\`markdown\n${String(finalPrompt).slice(0, 1850)}\n\`\`\``);
         return true;
