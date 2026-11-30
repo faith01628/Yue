@@ -7,6 +7,7 @@ const TOGGLES_FILE = path.resolve('data/featureToggles.json');
 
 const DEFAULT_TOGGLES = {
     chatDiscord: botConfig.discord?.aiChat ?? true,
+    dmChat: botConfig.discord?.dmChat ?? true,
     voiceDiscord: (botConfig.voice?.enabled ?? true) && isHeavyLibraryOn('voice'),
     osuCommandsDiscord: botConfig.osuDiscordCommands?.enabled ?? true,
     multiOsu: botConfig.osuMultiplayer?.enabled ?? true
@@ -26,6 +27,9 @@ export function isFeatureEnabled(featureName) {
         return false;
     }
     if (featureName === 'chatDiscord' && !botConfig.discord?.aiChat) {
+        return false;
+    }
+    if (featureName === 'dmChat' && !botConfig.discord?.dmChat) {
         return false;
     }
     if (featureName === 'osuCommandsDiscord' && !botConfig.osuDiscordCommands?.enabled) {

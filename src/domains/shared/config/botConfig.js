@@ -17,6 +17,7 @@ const defaultFullConfig = {
     discord: {
         enabled: true,                       // Khởi chạy Discord Client (Bot Discord)
         aiChat: true,                        // Trả lời chat AI khi tag hoặc trong kênh con-vợ-ai
+        dmChat: process.env.DISCORD_DM_CHAT_ENABLED !== undefined ? process.env.DISCORD_DM_CHAT_ENABLED === 'true' : true, // Cho phép người dùng nhắn DM riêng với Yue
         aiVision: true,                      // Phân tích hình ảnh/GIF qua AI Vision
         naturalLanguageMapRec: true,         // Tự động hiểu câu xin nhạc/map tự nhiên qua AI
         antiSpam: true,                      // Bộ lọc chống spam chat Discord

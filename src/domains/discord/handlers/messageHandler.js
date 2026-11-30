@@ -6,6 +6,7 @@ import { handleSetupCommand } from '../../../commands/setup.js';
 import { handleSetupLeaderboardBoardCommand, handleHistoryLeaderboardCommand } from '../../../commands/osu/setupLeaderboardCommand.js';
 import { handleDiscordToBanchoSync } from '../../../services/multiChatSyncService.js';
 import { handleAiChatMessage } from './aiChatHandler.js';
+import { handleDmChatMessage } from './dmChatHandler.js';
 import { handleOwnerAssistantCommand } from '../../../commands/ownerAssistantCommand.js';
 import { isOwnerUser } from '../../../services/ownerAssistantService.js';
 import { handleEvolutionMessage } from '../../../selfEvolution/index.js';
@@ -133,11 +134,12 @@ export function registerMessageHandler(client) {
             const statusText = 
                 `⚙️ **BẢNG ĐIỀU KHIỂN NGUYÊN BẢN CỦA YUE BOT (MODE: ${process.env.BOT_MODE?.toUpperCase() || 'CUSTOM'}):**\n\n` +
                 `• 💬 Chat AI Discord: ${isFeatureEnabled('chatDiscord') ? '🟢 BẬT' : '🔴 TẮT'}\n` +
+                `• 📩 Chat DM riêng với Yue: ${isFeatureEnabled('dmChat') ? '🟢 BẬT' : '🔴 TẮT'}\n` +
                 `• 🎙️ Voice Discord: ${isFeatureEnabled('voiceDiscord') ? '🟢 BẬT' : '🔴 TẮT'}\n` +
                 `• 🎮 Lệnh Osu Discord: ${isFeatureEnabled('osuCommandsDiscord') ? '🟢 BẬT' : '🔴 TẮT'}\n` +
                 `• 🌐 Osu Multiplayer & 24/7 Room: ${isFeatureEnabled('multiOsu') ? '🟢 BẬT' : '🔴 TẮT'}\n` +
                 `• 🎨 Canvas Cards (Stat/Profile): ${isFeatureOn('heavyLibraries', 'canvas') ? '🟢 BẬT' : '🔴 TẮT'}\n\n` +
-                `👉 *Creator (Katashi) gõ \`.toggle <chat|voice|osu|multi> <on|off>\` để bật/tắt động.*`;
+                `👉 *Creator (Katashi) gõ \`.toggle <chat|dm|voice|osu|multi> <on|off>\` để bật/tắt động.*`;
             return await message.reply(statusText);
         }
 
@@ -154,6 +156,8 @@ export function registerMessageHandler(client) {
             const featureMap = {
                 'chat': 'chatDiscord',
                 'chatdiscord': 'chatDiscord',
+                'dm': 'dmChat',
+                'dmchat': 'dmChat',
                 'voice': 'voiceDiscord',
                 'voicediscord': 'voiceDiscord',
                 'osu': 'osuCommandsDiscord',
@@ -165,7 +169,7 @@ export function registerMessageHandler(client) {
 
             const targetFeature = featureMap[featureArg];
             if (!targetFeature || !['on', 'off', 'true', 'false', '1', '0'].includes(stateArg)) {
-                return await message.reply("Cú pháp: `.toggle <chat|voice|osu|multi> <on|off>` (Ví dụ: `.toggle multi off`).");
+                return await message.reply("Cú pháp: `.toggle <chat|dm|voice|osu|multi> <on|off>` (Ví dụ: `.toggle dm off`).");
             }
 
             const newState = ['on', 'true', '1'].includes(stateArg);
@@ -300,7 +304,10 @@ export function registerMessageHandler(client) {
             return await handlePickMapCommand(message);
         }
 
-        // --- 4. CHUYỂN GIAO XỬ LÝ CHAT TEXT AI AGENT ---
+        // --- 4. CHUYỂN GIAO XỬ LÝ CHAT TEXT AI AGENT (PHÂN TÁCH DM RIÊNG VÀ KÊNH SERVER) ---
+        if (!message.guild) {
+            return await handleDmChatMessage(client, message);
+        }
         return await handleAiChatMessage(client, message);
     });
 }

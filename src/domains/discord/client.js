@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, Options } from 'discord.js';
+import { Client, GatewayIntentBits, Options, Partials } from 'discord.js';
 import 'dotenv/config';
 
 export function createDiscordClient() {
@@ -8,7 +8,9 @@ export function createDiscordClient() {
             GatewayIntentBits.GuildMessages,
             GatewayIntentBits.MessageContent,
             GatewayIntentBits.GuildVoiceStates,
+            GatewayIntentBits.DirectMessages,
         ],
+        partials: [Partials.Channel],
         makeCache: Options.cacheWithLimits({
             MessageManager: 50, // Chỉ giữ tối đa 50 tin nhắn mỗi channel trong RAM
             StageScale: 0,

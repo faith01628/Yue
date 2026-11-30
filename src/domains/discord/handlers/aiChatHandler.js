@@ -8,9 +8,12 @@ import { memoryProvider } from '../../../brain/MemoryProvider.js';
 import { handleNaturalLanguageMapRequest } from '../../../commands/osu/recommendMapCommand.js';
 
 export async function handleAiChatMessage(client, message) {
+    if (!message.guild) return;
+
     const isMentioned = message.mentions.has(client.user);
     const configuredChannel = (process.env.SPECIAL_CHANNEL_NAME || 'con-vợ-ai').trim();
-    const isSpecialChannel = message.channel.name === configuredChannel || message.channel.name.startsWith(configuredChannel);
+    const channelName = message.channel?.name || '';
+    const isSpecialChannel = channelName === configuredChannel || channelName.startsWith(configuredChannel);
 
     if (!isFeatureEnabled('chatDiscord')) {
         if (isMentioned || isSpecialChannel) {

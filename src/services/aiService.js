@@ -7,6 +7,7 @@ import { memoryProvider } from '../brain/MemoryProvider.js';
 import { handleUserPreChatCheck, recordAiReplyState } from './challengeService.js';
 import { buildSystemPrompt } from '../prompts/yuePrompts.js';
 import { formatLessonsForPrompt } from '../selfEvolution/evolutionStore.js';
+import { applyDmMemoryCandidate, updateDmTopicSummary } from './discordDm/dmMemoryStore.js';
 import 'dotenv/config';
 
 const apiKeys = process.env.GEMINI_API_KEYS ? process.env.GEMINI_API_KEYS.split(',') : (process.env.GEMINI_API_KEY ? process.env.GEMINI_API_KEY.split(',') : []);
@@ -106,6 +107,8 @@ export async function askYue(
 
         if (isVoice || isIngame) {
             formattedHistory = [];
+        } else if (runtimeContext?.isDmChat) {
+            formattedHistory = Array.isArray(runtimeContext.dmHistory) ? runtimeContext.dmHistory : [];
         } else if (channelId) {
             try {
                 // 1. Đọc bộ đệm lịch sử local từ chatHistoryManager (tối đa 80 tin nhắn mới nhất)
@@ -220,7 +223,9 @@ export async function askYue(
         const parsedRes = extractValidJson(rawResponseText);
         const replyText = parsedRes?.reply || rawResponseText;
 
-        if (channelId) {
+        if (runtimeContext?.isDmChat) {
+            updateDmTopicSummary(userId, userPrompt, replyText);
+        } else if (channelId) {
             updateTopicSummary(channelId, userPrompt, replyText);
         }
 
@@ -247,12 +252,16 @@ export async function askYue(
                 affText = `💖 ${currentAff.score} (${currentAff.level})`;
             }
 
-            // 2. Process memory candidates
+            // 2. Process memory candidates (DM dùng kho riêng từng user tại data/dmMemories/)
             let savedMemories = [];
+            const saveCandidateFn = runtimeContext?.isDmChat
+                ? (uid, cand) => applyDmMemoryCandidate(uid, username, cand)
+                : (uid, cand) => handleMemoryCandidate(uid, cand);
+
             if (parsedRes.memoryCandidates && Array.isArray(parsedRes.memoryCandidates) && parsedRes.memoryCandidates.length > 0) {
-                savedMemories = parsedRes.memoryCandidates.map(c => handleMemoryCandidate(userId, c)).filter(Boolean);
+                savedMemories = parsedRes.memoryCandidates.map(c => saveCandidateFn(userId, c)).filter(Boolean);
             } else if (parsedRes.memoryCandidate) {
-                const saved = handleMemoryCandidate(userId, parsedRes.memoryCandidate);
+                const saved = saveCandidateFn(userId, parsedRes.memoryCandidate);
                 if (saved) savedMemories.push(saved);
             }
 
