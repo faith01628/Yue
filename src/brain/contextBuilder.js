@@ -2,6 +2,7 @@ import { memoryProvider } from './MemoryProvider.js';
 import { selectRelevantMemories } from './memoryManagerService.js';
 import { getTopicSummary } from './conversationContextService.js';
 import { extractMediaFromMessage } from '../services/aiService.js';
+import { buildInGameContextForDiscord } from '../services/osuBridge/index.js';
 
 export async function buildContext(message, rawText) {
     const discordId = message.author.id;
@@ -20,7 +21,10 @@ export async function buildContext(message, rawText) {
     const formattedMemories = selectRelevantMemories(discordId, discordId, guildId);
     const topicSummary = getTopicSummary(channelId);
     const affectionData = memoryProvider.getAffection(discordId);
-    const mediaData = await extractMediaFromMessage(message);
+    const [mediaData, inGameContext] = await Promise.all([
+        extractMediaFromMessage(message),
+        buildInGameContextForDiscord(discordId, rawText).catch(() => '')
+    ]);
 
     return {
         environment: guildId === 'DM' ? 'DirectMessage' : 'DiscordGuild',
@@ -33,6 +37,7 @@ export async function buildContext(message, rawText) {
             guildProfile: userData.guilds[guildId] || null,
             importantMemories: formattedMemories
         },
+        inGameContext: inGameContext || '',
         topicSummary: topicSummary,
         input: {
             rawText: rawText,

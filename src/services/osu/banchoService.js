@@ -24,6 +24,7 @@ import { recordRoomMatch, handleMatchEvaluationCommand, generateMatchSummaryComm
 import { recordMatchDailyPeakPP, formatDailyLeaderboardIRC } from './dailyLeaderboardService.js';
 import { sendAdminDebugLog } from '../../domains/shared/logger/adminDebugLogger.js';
 import { handleBanchoPM } from '../osuPmAssistant/index.js';
+import { recordPlayerActivity, setPlayerLobbyPresence } from '../osuBridge/index.js';
 
 const { BanchoClient } = banchojs;
 
@@ -387,8 +388,21 @@ export function attachLobbyEvents(channel) {
     lobby.on("playerJoined", (obj) => {
         try {
             touch247RoomActivity(matchId);
-            const username = obj.player?.user?.username || obj.user?.username;
-            if (username) addPlayerToQueue(channel, username);
+            const userObj = obj.player?.user || obj.user;
+            const username = userObj?.username;
+            if (username) {
+                addPlayerToQueue(channel, username);
+                try {
+                    const roomCfg = get247RoomConfig(matchId);
+                    setPlayerLobbyPresence({
+                        userId: userObj?.id || null,
+                        username,
+                        matchId,
+                        roomName: roomCfg?.roomName || '',
+                        joined: true
+                    });
+                } catch {}
+            }
         } catch (e) {
             console.error('[PlayerJoined Event Error]:', e.message);
         }
@@ -397,8 +411,21 @@ export function attachLobbyEvents(channel) {
     lobby.on("playerLeft", (obj) => {
         try {
             touch247RoomActivity(matchId);
-            const username = obj.player?.user?.username || obj.user?.username;
-            if (username) removePlayerFromQueue(channel, username);
+            const userObj = obj.player?.user || obj.user;
+            const username = userObj?.username;
+            if (username) {
+                removePlayerFromQueue(channel, username);
+                try {
+                    const roomCfg = get247RoomConfig(matchId);
+                    setPlayerLobbyPresence({
+                        userId: userObj?.id || null,
+                        username,
+                        matchId,
+                        roomName: roomCfg?.roomName || '',
+                        joined: false
+                    });
+                } catch {}
+            }
         } catch (e) {
             console.error('[PlayerLeft Event Error]:', e.message);
         }
@@ -738,13 +765,25 @@ async function handleInGameChat(message) {
 
             if (lowerContent.includes('joined in slot')) {
                 const joinedUser = content.split(' joined in slot')[0].trim();
-                if (joinedUser) await handlePlayerJoin(channel, joinedUser);
+                if (joinedUser) {
+                    await handlePlayerJoin(channel, joinedUser);
+                    try {
+                        const roomCfg = get247RoomConfig(matchId);
+                        setPlayerLobbyPresence({ username: joinedUser, matchId, roomName: roomCfg?.roomName || '', joined: true });
+                    } catch {}
+                }
                 return;
             }
 
             if (lowerContent.includes('left the game')) {
                 const leftUser = content.split(' left the game')[0].trim();
-                if (leftUser) await removePlayerFromQueue(channel, leftUser);
+                if (leftUser) {
+                    await removePlayerFromQueue(channel, leftUser);
+                    try {
+                        const roomCfg = get247RoomConfig(matchId);
+                        setPlayerLobbyPresence({ username: leftUser, matchId, roomName: roomCfg?.roomName || '', joined: false });
+                    } catch {}
+                }
                 return;
             }
 
@@ -771,6 +810,23 @@ async function handleInGameChat(message) {
 
                             // 🏆 Ghi nhận Peak PP Ngày cho từng người chơi
                             await recordMatchDailyPeakPP(matchSummary);
+
+                            // 🔗 Đồng bộ kết quả trận đấu vào Nhật ký In-Game cho Yue Discord
+                            try {
+                                const bmTitle = matchSummary.beatmap?.title || 'Beatmap';
+                                const bmVer = matchSummary.beatmap?.version ? `[${matchSummary.beatmap.version}]` : '';
+                                for (const sc of matchSummary.scores) {
+                                    const modsPart = sc.mod && sc.mod !== 'NM' ? ` +${sc.mod}` : '';
+                                    const ppPart = sc.pp ? ` ~${Math.round(sc.pp)}pp` : '';
+                                    const statusPart = sc.passed === false ? 'FAIL' : `#${sc.roomRank || '?'}/${sc.roomTotal || '?'}`;
+                                    recordPlayerActivity({
+                                        userId: sc.userId || null,
+                                        username: sc.username || '',
+                                        type: 'multi_match',
+                                        summary: `Đánh Multi bài ${bmTitle} ${bmVer}${modsPart} (${statusPart}, ${sc.accuracy}% acc, ${sc.maxcombo}x, ${sc.misses} miss${ppPart})`
+                                    });
+                                }
+                            } catch {}
 
                             // 📊 Ưu tiên gửi Bảng Xếp Hạng Top 5 Peak PP Ngày NGAY LẬP TỨC sau khi tính xong
                             if (botConfig.osuMultiplayer?.dailyLeaderboard !== false) {

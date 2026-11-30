@@ -12,6 +12,10 @@ export function getIngameInstruction(extraContext) {
 - Ghi nhớ về người chơi này: [${extraContext.userNotes || 'Chưa có'}]
 - Cấu hình Star Limit hiện tại: ${extraContext.starLimit || 'Chưa đặt'}`;
 
+        if (extraContext.discordContextText) {
+            contextDetails += `\n- Ngữ cảnh đồng bộ từ Discord (tài khoản đã link): ${extraContext.discordContextText}`;
+        }
+
         if (extraContext.matchContext) {
             contextDetails += `\n- DỮ LIỆU ĐÁNH GIÁ TRẬN ĐẤU THỰC TẾ (MATCH EVALUATION DATA):\n${extraContext.matchContext}`;
         }

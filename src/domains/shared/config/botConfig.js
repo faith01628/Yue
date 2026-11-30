@@ -93,6 +93,11 @@ const defaultFullConfig = {
         maxProposalsPerDay: 2,               // Tối đa 2 đề xuất tự động / ngày
         minIntervalMs: 6 * 60 * 60 * 1000,   // Cách nhau ít nhất 6 tiếng giữa 2 đề xuất tự động
         checkIntervalMs: 30 * 60 * 1000      // Kiểm tra định kỳ mỗi 30 phút
+    },
+    osuBridge: {
+        enabled: process.env.OSU_BRIDGE_ENABLED !== undefined ? process.env.OSU_BRIDGE_ENABLED === 'true' : true,
+        lazyFetchRecentPlay: true,           // Tự tra score solo mới nhất khi user nhắc tới ván vừa chơi trên Discord
+        recentCacheMs: 2 * 60 * 1000         // Cache recent play 2 phút/người để tiết kiệm osu! API
     }
 };
 

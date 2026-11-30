@@ -1,5 +1,6 @@
 import { calculateBeatmapPP, getUserTopPlays } from '../osu/osuService.js';
 import { t } from '../../locales/index.js';
+import { recordPlayerActivity } from '../osuBridge/index.js';
 import {
     sendBeatmapInfoAndDL,
     buildDownloadLinks,
@@ -141,6 +142,13 @@ export async function handlePmNowPlaying(replyTarget, rawMessage, senderUsername
 
     const { beatmapId, mods } = parsed;
     setUserLastMap(senderUsername, beatmapId);
+    try {
+        recordPlayerActivity({
+            username: senderUsername,
+            type: 'pm_np',
+            summary: `Gửi /np beatmap #${beatmapId}${mods.length > 0 ? ` +${mods.join('')}` : ''} qua PM in-game`
+        });
+    } catch {}
 
     if (mods.length === 0) {
         return await sendBeatmapInfoAndDL(replyTarget, beatmapId, { force: true });

@@ -6,6 +6,7 @@ import { askYue } from '../aiService.js';
 import { isUserRef } from '../../commands/osuInGame/refCommands.js';
 import { executeRoutedCommand } from '../osu/banchoService.js';
 import { handleMatchEvaluationCommand } from '../osu/matchEvaluatorService.js';
+import { buildDiscordContextForInGame, recordPlayerActivity } from '../osuBridge/index.js';
 
 function isCurrentHost(channel, username) {
     try {
@@ -171,6 +172,15 @@ export async function handle247RoomCommands(channel, message, commandString, sen
             if (isCurrentHost(channel, senderUsername)) senderRole = "Host (Quyền cao)";
             else if (isUserRef(channelName, senderUsername)) senderRole = "Ref / Admin";
 
+            const discordContextText = buildDiscordContextForInGame(senderUsername);
+            try {
+                recordPlayerActivity({
+                    username: senderUsername,
+                    type: 'multi_chat',
+                    summary: `Gọi .yue trong phòng #${matchId}: "${String(userPrompt || '').slice(0, 60)}"`
+                });
+            } catch {}
+
             const ingameContext = {
                 host: slots.find(s => s && s.user && s.isHost)?.user?.username || 'Chưa rõ',
                 sender: senderUsername,
@@ -181,7 +191,8 @@ export async function handle247RoomCommands(channel, message, commandString, sen
                 roomLanguage: roomLang,
                 relationship: playerMem?.relationship || 'stranger',
                 userNotes: (playerMem?.notes || []).join('; '),
-                starLimit: `${config?.starMin || 0.0}★ - ${config?.starMax || 10.0}★`
+                starLimit: `${config?.starMin || 0.0}★ - ${config?.starMax || 10.0}★`,
+                discordContextText
             };
 
             const aiRawJson = await askYue(`ingame_${senderUsername}`, senderUsername, userPrompt, null, false, ingameContext);

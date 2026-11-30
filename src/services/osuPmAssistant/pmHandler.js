@@ -2,6 +2,7 @@ import { botConfig } from '../../domains/shared/config/botConfig.js';
 import { t } from '../../locales/index.js';
 import { askYue } from '../aiService.js';
 import { fetchUserCountryCode } from '../multi247/multilingualService.js';
+import { buildDiscordContextForInGame, recordPlayerActivity } from '../osuBridge/index.js';
 import { getUserProfile } from '../osu/osuService.js';
 import { handlePlayerCommands } from '../../commands/osuInGame/playerCommands.js';
 import { sendBeatmapInfoAndDL } from '../../commands/osuInGame/mapCommands.js';
@@ -92,12 +93,22 @@ function extractAiReplyText(rawResult) {
 
 async function replyWithAi(replyTarget, senderUsername, userPrompt, country, lang) {
     try {
+        const discordContextText = buildDiscordContextForInGame(senderUsername);
+        try {
+            recordPlayerActivity({
+                username: senderUsername,
+                type: 'pm_chat',
+                summary: `Nhắn PM cho Yue: "${String(userPrompt || '').slice(0, 60)}"`
+            });
+        } catch {}
+
         const context = {
             mode: 'pm',
             sender: senderUsername,
             userCountry: country,
             roomLanguage: lang,
-            roomName: 'Private Message'
+            roomName: 'Private Message',
+            discordContextText
         };
         const aiRaw = await askYue(`pm_${senderUsername}`, senderUsername, userPrompt, null, false, context);
         const replyText = extractAiReplyText(aiRaw);

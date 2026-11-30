@@ -5,6 +5,7 @@ import { checkAntiSpam } from '../../../services/antiSpamService.js';
 import { memoryProvider } from '../../../brain/MemoryProvider.js';
 import { handleNaturalLanguageMapRequest } from '../../../commands/osu/recommendMapCommand.js';
 import { checkAbusiveContent } from '../../../moderation/index.js';
+import { buildInGameContextForDiscord } from '../../../services/osuBridge/index.js';
 import {
     loadDmUserMemory,
     appendDmHistory,
@@ -62,11 +63,13 @@ export async function handleDmChatMessage(client, message) {
         // Lấy lịch sử TRƯỚC khi lưu tin nhắn mới để tránh lặp tin hiện tại vào history của Gemini
         const dmHistory = getDmFormattedHistory(userId, 20);
         const dmData = loadDmUserMemory(userId, displayName);
+        const inGameContext = await buildInGameContextForDiscord(userId, userPrompt).catch(() => '');
         appendDmHistory(userId, displayName, 'user', userPrompt || '[Đã gửi ảnh/GIF]');
 
         const runtimeContext = {
             isDmChat: true,
             dmHistory,
+            inGameContext: inGameContext || '',
             topicSummary: dmData.topicSummary || '',
             user: {
                 discordId: userId,

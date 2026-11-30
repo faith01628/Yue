@@ -153,6 +153,9 @@ export async function askYue(
             } else if (affText) {
                 memoryInjectText = `\n${affText}\n`;
             }
+            if (runtimeContext.inGameContext) {
+                memoryInjectText += `\n${runtimeContext.inGameContext}\n`;
+            }
         }
 
         let pendingContextText = "";
@@ -427,6 +430,9 @@ export async function askYueWithVision(
                 memoryInjectText = `\n[DANH SÁCH KÝ ỨC VỀ USER NÀY (CHỈ DÙNG KHI LIÊN QUAN CHỦ ĐỀ)]:\n${affText}${memories.map(m => `- ${m}`).join('\n')}\n`;
             } else if (affText) {
                 memoryInjectText = `\n${affText}\n`;
+            }
+            if (runtimeContext.inGameContext) {
+                memoryInjectText += `\n${runtimeContext.inGameContext}\n`;
             }
         }
 
