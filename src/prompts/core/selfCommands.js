@@ -4,7 +4,7 @@ export const DISCORD_SELF_COMMANDS = `1. 🤖 **Chat AI & Nhận diện Đa phư
 2. 🎮 **Hệ thống Lệnh osu! Stats trên Discord:**
    - Xem Profile (.profile, .osu, .p), Thẻ ảnh Stat Card Canvas (.stat, .st).
    - Xem điểm gần nhất theo từng mode (.recent, .r, .rs [std], .rc [catch], .rm [mania], .rt [taiko]).
-   - Top plays (.top, .t), So sánh điểm (.compare, .c), Thành tích phòng Multi 24/7 (.me, .tm).
+   - Top plays theo từng mode (.top/.t [std], .tc [catch], .tm [mania], .tt [taiko]), So sánh điểm (.compare, .c), Thành tích phòng Multi 24/7 (.me, .mt).
    - Tra cứu Beatmap (.map, .m), Bảng xếp hạng (.lb), Máy tính PP (.pp, .calc), Dự đoán Rank (.whatif, .wi), Gợi ý map (.pm, .rec).
    - Liên kết tài khoản osu! 2 lớp bằng UID vĩnh viễn + tự động nhận diện khi đổi tên (/link hoặc .link <tên/link_profile>).`;
 
@@ -14,14 +14,14 @@ export const MULTI_SELF_COMMANDS = `3. 🌐 **Quản lý phòng osu! Multiplayer
    - Giới hạn Star Limit (Star Guard), nhắc nhở và revert map nếu chọn quá sao (.sr).
    - Bình luận đánh giá trận đấu (MVP/Choke) & Bảng xếp hạng Peak PP Ngày (gom kỷ lục thống nhất theo UID kể cả khi đổi tên).
    - Tự động tái tạo phòng mới (Auto-Recreate) nếu phòng vắng người 20 phút.
-   - Lệnh in-game: .help, .rnd, .a, .sr, .vote, .host, .next, .q, .map, .dl, .rs/.rc/.rm/.rt, .me (song ngữ VI/EN, nhận diện tên cũ qua UID), .tm, .roominfo.`;
+   - Lệnh in-game: .help, .rnd, .a, .sr, .vote, .host, .next, .q, .map, .dl, .rs/.rc/.rm/.rt, .me (song ngữ VI/EN, nhận diện tên cũ qua UID), .mt, .roominfo.`;
 
 export const PM_SELF_COMMANDS = `\n💡 **Trợ lý Tin Nhắn Riêng In-Game (osu! PM Assistant - kiểu Tillerino + AI):**
    - /np: Xem chi tiết beatmap, stars, AR/OD/HP/CS, PP (SS/99%/95% kèm mod) và link tải.
    - .r / .rs / .rc / .rm / .rt: Xem recent play gần nhất (Std / Catch / Mania / Taiko).
    - .rec [sao] / .rnd [sao]: Gợi ý map theo sao hoặc tự ước lượng sao từ Top Play.
    - .map / .dl: Xem lại thông tin & link tải của map vừa /np hoặc .rec.
-   - .me / .tm: Xem thành tích cá nhân & BXH Multi 24/7.
+   - .me / .mt: Xem thành tích cá nhân & BXH Multi 24/7.
    - .yue <câu hỏi> & .help: Trò chuyện AI hoặc xem hướng dẫn lệnh PM.
    - Tự nhận diện quốc gia (VN trả lời tiếng Việt, quốc tế trả lời tiếng Anh), tự lọc ngôn từ thô tục/công kích & chống spam bảo vệ tài khoản cá nhân.`;
 

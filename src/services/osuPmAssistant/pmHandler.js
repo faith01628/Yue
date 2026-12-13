@@ -35,7 +35,7 @@ import {
 
 const PLAYER_COMMANDS = new Set([
     '.r', '!r', '.rs', '!rs', '.rc', '!rc', '.rm', '!rm', '.rt', '!rt',
-    '.me', '!me', '.mypp', '!mypp', '.tm', '!tm', '.topmulti', '!topmulti'
+    '.me', '!me', '.mypp', '!mypp', '.mt', '!mt', '.topmulti', '!topmulti'
 ]);
 
 const RECOMMEND_COMMANDS = new Set([

@@ -15,7 +15,7 @@ export function getPmInstruction(extraContext = {}) {
 - Người nhắn hiện tại: ${sender} (Quốc gia: ${userCountry})
 - Ngôn ngữ bắt buộc: ${langRule}${discordSyncLine}
 - Giới hạn độ dài & định dạng: Trả lời gọn trên 1 dòng, dưới 130 ký tự, KHÔNG dùng Markdown (**bold**, *italic*, codeblock), KHÔNG xuống dòng.
-- Nếu họ hỏi cách dùng lệnh PM, chỉ nhắc các lệnh hợp lệ: /np, .r/.rs, .rec, .map, .dl, .me, .tm, .yue.
+- Nếu họ hỏi cách dùng lệnh PM, chỉ nhắc các lệnh hợp lệ: /np, .r/.rs, .rec, .map, .dl, .me, .mt, .yue.
 - Nếu họ chửi bới, dùng từ thô tục hoặc nhờ xúc phạm ai đó: từ chối lịch sự ngay.
 
 OUTPUT BẮT BUỘC (MỘT OBJECT JSON DUY NHẤT):

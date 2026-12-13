@@ -14,7 +14,7 @@ export default {
     yuePrompt: (user) => `YUE: Need something ${user}? Type ".yue <question>" to chat!`,
     yueError: "YUE: Unable to process that right now...",
 
-    // --- PLAYER COMMANDS (.rs / .tm) ---
+    // --- PLAYER COMMANDS (.rs / .mt) ---
     rsNoScore: (user) => `YUE: No recent play found for ${user}!`,
     rsError: (user) => `YUE: Failed to fetch recent play for ${user}!`,
 
@@ -39,18 +39,18 @@ export default {
     helpLines: [
         "YUE HELP (1/4) - MAP: .rnd [stars] [mins] [status] | .a [user] | .dl (Link) | .abort | .time <sec>",
         "YUE HELP (2/4) - HOST: .host <user> | .ah (On) | .ahoff (Off) | .next / .skip | .q (Queue)",
-        "YUE HELP (3/4) - PLAYER & REF: .rs/.rc/.rm/.rt [user] (Recent) | .me [user] (Standing) | .tm (Top Multi) | .addref <user> | .refs",
+        "YUE HELP (3/4) - PLAYER & REF: .rs/.rc/.rm/.rt [user] (Recent) | .me [user] (Standing) | .mt (Top Multi) | .addref <user> | .refs",
         "YUE HELP (4/4) - AI & PM: .yue <question> | PM bot (/np, .r, .rec) | Guide: [https://github.com/faith01628/Yue GitHub]"
     ],
     helpLines247: [
         "YUE HELP 24/7 (1/3) - MAP: .rnd [stars] [mins] [status] | .a [user] | .dl (Link) | .abort | .time <sec>",
-        "YUE HELP 24/7 (2/3) - HOST & PLAYER: .host <user> | .next/.skip | .q | .rs/.rc/.rm/.rt [user] | .me [user] | .tm",
+        "YUE HELP 24/7 (2/3) - HOST & PLAYER: .host <user> | .next/.skip | .q | .rs/.rc/.rm/.rt [user] | .me [user] | .mt",
         "YUE HELP 24/7 (3/3) - AI & PM: .yue <question> | PM (/np, .r, .rec) | Guide: [https://github.com/faith01628/Yue GitHub]"
     ],
 
     // --- PM ASSISTANT ---
     pm: {
-        help: "PM Cmds: /np (map PP) | .r/.rs/.rc/.rm/.rt (recent) | .rec [stars] (map rec) | .map/.dl | .me/.tm | .yue <msg> | Guide: [https://github.com/faith01628/Yue GitHub]",
+        help: "PM Cmds: /np (map PP) | .r/.rs/.rc/.rm/.rt (recent) | .rec [stars] (map rec) | .map/.dl | .me/.mt | .yue <msg> | Guide: [https://github.com/faith01628/Yue GitHub]",
         noLastMap: "Please send /np on a beatmap first before using .map or .dl!",
         yueEmpty: (user) => `Hi ${user}, send ".yue <message>" anytime to chat with me!`,
         autoGreet: (user) => `Hi ${user}, Yue assistant is replying for now! Try /np for map PP, .r for recent, .rec for map rec, or .yue <msg> to chat. Type .help or check [https://github.com/faith01628/Yue GitHub] for full usage details!`,

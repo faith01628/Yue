@@ -25,20 +25,23 @@ export async function buildDetailedScoreEmbed(user, score, beatmap, beatmapset, 
     const fcAccStr = fcAccNum.toFixed(2);
 
     // 2. Tính PP cho play thực tế & play nếu FC
+    const playMode = score.mode || beatmap?.mode || 'osu';
     const [realPlayResult, fcResult] = await Promise.all([
         calculateBeatmapPP(beatmap.id, {
             accuracy: score.accuracy * 100,
             n100: count100,
             n50: count50,
             misses: countMiss,
-            mods: cleanMods
+            mods: cleanMods,
+            mode: playMode
         }),
         calculateBeatmapPP(beatmap.id, {
             accuracy: fcAccNum,
             n100: count100,
             n50: count50,
             misses: 0,
-            mods: cleanMods
+            mods: cleanMods,
+            mode: playMode
         })
     ]);
 

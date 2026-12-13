@@ -13,21 +13,45 @@ import { getLinkedOsuUsername, resolveOsuTargetUser } from '../../services/osu/u
 import { buildDetailedScoreEmbed } from './embedBuilder.js';
 import { getRankEmoji, EMOJIS } from '../../config/emojis.js';
 
+const MODE_LABELS = {
+    osu: 'osu! Standard',
+    taiko: 'osu!taiko',
+    fruits: 'osu!catch',
+    mania: 'osu!mania'
+};
+
+function parseTopCommandToken(token) {
+    const match = token.match(/^[.!><]?(topmania|tmania|topcatch|tcatch|toptaiko|ttaiko|topc|tc|topt|tt|topm|tm|tops|ts|top|t)(\d*)$/i);
+    if (!match) return { mode: 'osu', targetIndex: null };
+
+    const prefix = match[1].toLowerCase();
+    const targetIndex = match[2] ? parseInt(match[2], 10) : null;
+
+    let mode = 'osu';
+    if (prefix === 'tc' || prefix === 'topc' || prefix === 'tcatch' || prefix === 'topcatch') {
+        mode = 'fruits';
+    } else if (prefix === 'tt' || prefix === 'topt' || prefix === 'ttaiko' || prefix === 'toptaiko') {
+        mode = 'taiko';
+    } else if (prefix === 'tm' || prefix === 'topm' || prefix === 'tmania' || prefix === 'topmania') {
+        mode = 'mania';
+    }
+
+    return { mode, targetIndex };
+}
+
 export async function handleOsuTopCommand(message) {
     const rawContent = message.content.trim();
     const parts = rawContent.split(/ +/);
     const commandToken = parts[0];
     let remainingArgs = parts.slice(1);
 
-    let targetIndex = null;
+    const parsedToken = parseTopCommandToken(commandToken);
+    const mode = parsedToken.mode;
+    let targetIndex = parsedToken.targetIndex;
 
-    // Pattern 1: .t5 / .top5 / !t5 / !top5
-    const matchAttached = commandToken.match(/^[.!><]?(?:top|t)(\d+)$/i);
-    if (matchAttached) {
-        targetIndex = parseInt(matchAttached[1]);
-    } else if (remainingArgs[0] && /^\d+$/.test(remainingArgs[0])) {
-        // Pattern 2: .t 5 / .top 5
-        targetIndex = parseInt(remainingArgs[0]);
+    if (targetIndex === null && remainingArgs[0] && /^\d+$/.test(remainingArgs[0])) {
+        // Pattern 2: .t 5 / .top 5 / .tc 5 / .tt 5 / .tmania 5
+        targetIndex = parseInt(remainingArgs[0], 10);
         remainingArgs = remainingArgs.slice(1);
     }
 
@@ -38,10 +62,10 @@ export async function handleOsuTopCommand(message) {
     const username = resolveOsuTargetUser(rawTarget) || rawTarget;
 
     await message.channel.sendTyping();
-    const data = await getUserTopPlays(username, 100);
+    const data = await getUserTopPlays(username, 100, mode);
 
     if (!data || !data.user) return message.reply(`Không tìm thấy người chơi **${username}** ông ơi!`);
-    if (!data.bestScores || data.bestScores.length === 0) return message.reply(`**${data.user.username}** chưa có bài Top Play nào cả!`);
+    if (!data.bestScores || data.bestScores.length === 0) return message.reply(`**${data.user.username}** chưa có bài Top Play (${MODE_LABELS[mode]}) nào cả!`);
 
     const { user, bestScores } = data;
 
@@ -103,14 +127,16 @@ export async function handleOsuTopCommand(message) {
                             n100: count100,
                             n50: count50,
                             misses: countMiss,
-                            mods: cleanMods
+                            mods: cleanMods,
+                            mode
                         }),
                         calculateBeatmapPP(beatmapId, {
                             accuracy: fcAccNum,
                             n100: count100,
                             n50: count50,
                             misses: 0,
-                            mods: cleanMods
+                            mods: cleanMods,
+                            mode
                         })
                     ]);
                 } catch (err) {}
@@ -157,7 +183,7 @@ export async function handleOsuTopCommand(message) {
 
             // Link tới trang web điểm số của play (nếu có ID)
             const scoreId = score.id || score.best_id;
-            const scoreUrl = scoreId ? `https://osu.ppy.sh/scores/osu/${scoreId}` : score.beatmap?.url;
+            const scoreUrl = scoreId ? `https://osu.ppy.sh/scores/${mode}/${scoreId}` : score.beatmap?.url;
             const scoreLink = scoreUrl ? ` • [Score](${scoreUrl})` : '';
 
             const line1 = `**${index})** ${rankEmoji} **[${score.beatmapset.title} [${score.beatmap.version}]](${score.beatmap.url})**${modsStr} **[${starStr}★]**`;
@@ -173,9 +199,9 @@ export async function handleOsuTopCommand(message) {
         return new EmbedBuilder()
             .setColor('#2b2d31') // Phông trong suốt tiệp màu nền Discord Dark
             .setAuthor({
-                name: `Top osu! Standard Plays cho ${user.username}`,
+                name: `Top ${MODE_LABELS[mode]} Plays cho ${user.username}`,
                 iconURL: user.avatar_url,
-                url: `https://osu.ppy.sh/users/${user.id}`
+                url: `https://osu.ppy.sh/users/${user.id}/${mode}`
             })
             .setTitle(` Total PP: ${Math.round(user.statistics?.pp || 0).toLocaleString()}pp (${globalRank} ${countryRank})`)
             .setThumbnail(user.avatar_url)

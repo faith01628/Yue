@@ -14,7 +14,7 @@ export default {
     yuePrompt: (user) => `YUE: Kêu tui gì đó ${user}? Gõ ".yue <câu_hỏi>" để chat!`,
     yueError: "YUE: Lú quá xử lý không nổi rồi...",
 
-    // --- PLAYER COMMANDS (.rs / .tm) ---
+    // --- PLAYER COMMANDS (.rs / .mt) ---
     rsNoScore: (user) => `YUE: Không tìm thấy score gần đây nào của ${user}!`,
     rsError: (user) => `YUE: Không lấy được score của ${user} rồi!`,
 
@@ -39,18 +39,18 @@ export default {
     helpLines: [
         "YUE HELP (1/4) - MAP: .rnd [sao] [phút] [status] | .a [user] (Duyệt) | .dl (Link) | .abort | .time <giây>",
         "YUE HELP (2/4) - HOST: .host <user> | .ah (On) | .ahoff (Off) | .next / .skip (Đổi host) | .q (Hàng đợi)",
-        "YUE HELP (3/4) - PLAYER & REF: .rs/.rc/.rm/.rt [user] (Recent) | .me [user] (Thành tích) | .tm (Top Multi) | .addref <user> | .refs",
+        "YUE HELP (3/4) - PLAYER & REF: .rs/.rc/.rm/.rt [user] (Recent) | .me [user] (Thành tích) | .mt (Top Multi) | .addref <user> | .refs",
         "YUE HELP (4/4) - AI & PM: .yue <câu hỏi> | PM nick bot (/np, .r, .rec) | Chi tiết: [https://github.com/faith01628/Yue GitHub]"
     ],
     helpLines247: [
         "YUE HELP 24/7 (1/3) - MAP: .rnd [sao] [phút] [status] | .a [user] (Duyệt) | .dl (Link) | .abort | .time <giây>",
-        "YUE HELP 24/7 (2/3) - HOST & PLAYER: .host <user> | .next/.skip | .q | .rs/.rc/.rm/.rt [user] | .me [user] | .tm",
+        "YUE HELP 24/7 (2/3) - HOST & PLAYER: .host <user> | .next/.skip | .q | .rs/.rc/.rm/.rt [user] | .me [user] | .mt",
         "YUE HELP 24/7 (3/3) - AI & PM: .yue <câu hỏi> | PM (/np, .r, .rec) | Hướng dẫn: [https://github.com/faith01628/Yue GitHub]"
     ],
 
     // --- PM ASSISTANT ---
     pm: {
-        help: "Lệnh PM: /np (PP map) | .r/.rs/.rc/.rm/.rt (recent) | .rec [sao] (gợi ý map) | .map/.dl | .me/.tm | .yue <câu hỏi> | Chi tiết: [https://github.com/faith01628/Yue GitHub]",
+        help: "Lệnh PM: /np (PP map) | .r/.rs/.rc/.rm/.rt (recent) | .rec [sao] (gợi ý map) | .map/.dl | .me/.mt | .yue <câu hỏi> | Chi tiết: [https://github.com/faith01628/Yue GitHub]",
         noLastMap: "Hãy gửi /np một map trước rồi dùng .map hoặc .dl nhé!",
         yueEmpty: (user) => `Chào ${user}, bạn muốn hỏi gì cứ nhắn ".yue <nội dung>" nhé!`,
         autoGreet: (user) => `Chào ${user}, mình là trợ lý Yue đang trực thay! Gửi /np xem PP map, .r xem recent, .rec gợi ý map, .yue <câu hỏi> để chat. Chưa rõ cách dùng thì gõ .help hoặc xem chi tiết tại [https://github.com/faith01628/Yue GitHub] nhé!`,

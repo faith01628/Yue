@@ -203,7 +203,7 @@ export function registerMessageHandler(client) {
         }
 
         // --- 2. CÁC LỆNH OSU! MULTIPLAYER & ROOM ---
-        if (['.topmulti', '!topmulti', '.tm', '!tm', '.topm', '!topm'].includes(firstWord)) {
+        if (['.topmulti', '!topmulti', '.mt', '!mt', '.topmatch', '!topmatch'].includes(firstWord)) {
             return await handleTopMultiCommand(message);
         }
 
@@ -243,7 +243,8 @@ export function registerMessageHandler(client) {
         }
 
         // --- 3. CÁC LỆNH OSU! STATS & BEATMAP ---
-        const isOsuStatsCmd = ['.link', '!link', '.linkprofile', '!linkprofile', '.profile', '.p', '.osu', '.user', '.stat', '.stats', '.st', '.r', '.recent', '.rs', '.rc', '.rm', '.rt', '.me', '!me', '.mypp', '!mypp', '.compare', '.c', '.map', '.m', '.lb', '.leaderboard', '.nc', '.nochoke', '.wi', '.whatif', '.pp', '.calc', '.pm', '.pickmap', '.rec'].includes(firstWord) || /^\.t\d+$/i.test(firstWord) || /^\.top\d+$/i.test(firstWord);
+        const isTopModeCmd = /^\.(?:topmania|tmania|topcatch|tcatch|toptaiko|ttaiko|topc|tc|topt|tt|topm|tm|tops|ts|top|t)\d*$/i.test(firstWord);
+        const isOsuStatsCmd = ['.link', '!link', '.linkprofile', '!linkprofile', '.profile', '.p', '.osu', '.user', '.stat', '.stats', '.st', '.r', '.recent', '.rs', '.rc', '.rm', '.rt', '.me', '!me', '.mypp', '!mypp', '.compare', '.c', '.map', '.m', '.lb', '.leaderboard', '.nc', '.nochoke', '.wi', '.whatif', '.pp', '.calc', '.pm', '.pickmap', '.rec'].includes(firstWord) || isTopModeCmd;
         
         if (isOsuStatsCmd && !isFeatureEnabled('osuCommandsDiscord')) {
             return await message.reply("🔴 Tính năng **Lệnh Osu Discord** (.profile, .rs, .top, .stat, .me...) tạm thời đang TẮT!");
@@ -271,7 +272,7 @@ export function registerMessageHandler(client) {
             if (!isFeatureOn('osuDiscordCommands', 'recent')) return message.reply("🔴 Lệnh .recent tạm thời đang TẮT!");
             return await handleOsuRecentCommand(message);
         }
-        if (['.top', '.t'].includes(firstWord) || /^\.t\d+$/i.test(firstWord) || /^\.top\d+$/i.test(firstWord)) {
+        if (isTopModeCmd) {
             if (!isFeatureOn('osuDiscordCommands', 'top')) return message.reply("🔴 Lệnh .top tạm thời đang TẮT!");
             return await handleOsuTopCommand(message);
         }

@@ -31,8 +31,8 @@ export async function handlePlayerCommands(channel, message, args, command, opti
 
     const lowerCmd = (command || '').toLowerCase();
 
-    // 📊 Lệnh xem Bảng Xếp Hạng Top Daily Multi hôm nay: .tm, !tm, .topmulti, !topmulti
-    if (['.tm', '!tm', '.topmulti', '!topmulti'].includes(lowerCmd)) {
+    // 📊 Lệnh xem Bảng Xếp Hạng Top Daily Multi hôm nay: .mt, !mt, .topmulti, !topmulti
+    if (['.mt', '!mt', '.topmulti', '!topmulti'].includes(lowerCmd)) {
         const lbMsg = formatDailyLeaderboardIRC(5);
         if (lbMsg) {
             return await channel.sendMessage(lbMsg);
