@@ -494,6 +494,10 @@ export async function askYueWithVision(
         const parsedRes = extractValidJson(rawResponseText);
         const replyText = parsedRes?.reply || rawResponseText;
 
+        if (runtimeContext?.isDmChat) {
+            updateDmTopicSummary(userId, cleanPromptText || '[Đã gửi ảnh/GIF]', replyText);
+        }
+
         if (parsedRes) {
             let affText = "";
             if (typeof parsedRes.affectionDelta === 'number' && parsedRes.affectionDelta !== 0) {
@@ -507,10 +511,14 @@ export async function askYueWithVision(
             }
 
             let savedMemories = [];
+            const saveCandidateFn = runtimeContext?.isDmChat
+                ? (uid, cand) => applyDmMemoryCandidate(uid, username, cand)
+                : (uid, cand) => handleMemoryCandidate(uid, cand);
+
             if (parsedRes.memoryCandidates && Array.isArray(parsedRes.memoryCandidates) && parsedRes.memoryCandidates.length > 0) {
-                savedMemories = parsedRes.memoryCandidates.map(c => handleMemoryCandidate(userId, c)).filter(Boolean);
+                savedMemories = parsedRes.memoryCandidates.map(c => saveCandidateFn(userId, c)).filter(Boolean);
             } else if (parsedRes.memoryCandidate) {
-                const saved = handleMemoryCandidate(userId, parsedRes.memoryCandidate);
+                const saved = saveCandidateFn(userId, parsedRes.memoryCandidate);
                 if (saved) savedMemories.push(saved);
             }
 

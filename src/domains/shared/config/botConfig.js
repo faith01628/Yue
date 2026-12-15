@@ -92,7 +92,10 @@ const defaultFullConfig = {
         minSignalCount: 3,                   // Tín hiệu phải lặp >= 3 lần mới tự động đề xuất
         maxProposalsPerDay: 2,               // Tối đa 2 đề xuất tự động / ngày
         minIntervalMs: 6 * 60 * 60 * 1000,   // Cách nhau ít nhất 6 tiếng giữa 2 đề xuất tự động
-        checkIntervalMs: 30 * 60 * 1000      // Kiểm tra định kỳ mỗi 30 phút
+        checkIntervalMs: 30 * 60 * 1000,     // Kiểm tra định kỳ mỗi 30 phút
+        postDoneGraceMs: 30 * 60 * 1000,     // Thời gian ân hạn 30 phút sau khi bấm .done để Boss git pull/restart
+        regressionMinCount: 1,               // Sau thời gian ân hạn, chỉ cần tái phát >= 1 lần là cảnh báo lại
+        reopenCooldownMs: 2 * 60 * 60 * 1000 // Tối thiểu 2 tiếng giữa các lần reopen cùng một chủ đề
     },
     osuBridge: {
         enabled: process.env.OSU_BRIDGE_ENABLED !== undefined ? process.env.OSU_BRIDGE_ENABLED === 'true' : true,

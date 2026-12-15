@@ -41,9 +41,17 @@ function formatRecentPlayOneLiner(data) {
     return `${title} ${diff}${modsStr} | ${passStatus} | ${acc} | ${s.max_combo || 0}x | ${misses} miss | ${ppStr}${ago ? ` (${ago})` : ''}`;
 }
 
-async function fetchRecentPlayWithCache(osuTarget, cacheMs) {
-    const key = String(osuTarget || '').toLowerCase();
-    if (!key) return '';
+function inferModeFromPrompt(userPrompt = '') {
+    const clean = String(userPrompt || '').toLowerCase();
+    if (/\b(mania|4k|7k)\b/.test(clean)) return 'mania';
+    if (/\b(taiko)\b/.test(clean)) return 'taiko';
+    if (/\b(catch|ctb|fruits)\b/.test(clean)) return 'fruits';
+    return 'osu';
+}
+
+async function fetchRecentPlayWithCache(osuTarget, cacheMs, mode = 'osu') {
+    const key = `${String(osuTarget || '').toLowerCase()}:${mode}`;
+    if (!osuTarget) return '';
 
     const cached = recentPlayCache.get(key);
     if (cached && (Date.now() - cached.fetchedAt < cacheMs)) {
@@ -53,7 +61,7 @@ async function fetchRecentPlayWithCache(osuTarget, cacheMs) {
     try {
         const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('RecentPlay timeout')), 2500));
         const data = await Promise.race([
-            getUserRecentPlay(osuTarget, 'osu'),
+            getUserRecentPlay(osuTarget, mode),
             timeoutPromise
         ]);
         const line = formatRecentPlayOneLiner(data);
@@ -111,7 +119,8 @@ export async function buildInGameContextForDiscord(discordId, userPrompt = '') {
 
     if (cfg.lazyFetchRecentPlay !== false && shouldLazyFetchRecentPlay(userPrompt)) {
         const cacheMs = cfg.recentCacheMs ?? (2 * 60 * 1000);
-        const recentLine = await fetchRecentPlayWithCache(acc.userId || acc.username, cacheMs);
+        const inferredMode = inferModeFromPrompt(userPrompt);
+        const recentLine = await fetchRecentPlayWithCache(acc.userId || acc.username, cacheMs, inferredMode);
         if (recentLine) {
             lines.push(`- Play solo/Bancho mới nhất vừa tra được: ${recentLine}`);
         }

@@ -1205,9 +1205,18 @@ export function getYesterdayLockedTopPlayers(dateStr) {
 
 const MEDAL_ICONS = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
 
-function formatPlayerListForDiscord(players) {
+/**
+ * Làm sạch nhãn link Markdown của Discord để dấu `[` / `]` (ví dụ `[katashi]` hoặc `[Hard]`)
+ * không làm vỡ cú pháp `[**label**](<url>)`.
+ */
+export function sanitizeDiscordLinkLabel(text, fallback = 'Player') {
+    const raw = String(text || '').trim() || fallback;
+    return raw.replace(/\[/g, '［').replace(/\]/g, '］');
+}
+
+export function formatPlayerEntriesForDiscord(players) {
     if (!players || players.length === 0) {
-        return '*Chưa có dữ liệu thi đấu trong khoảng thời gian này.*';
+        return [];
     }
 
     return players.map((p, idx) => {
@@ -1215,14 +1224,16 @@ function formatPlayerListForDiscord(players) {
         const linked = findUserByAnyNameOrId(p.userId || p.username);
         const currentName = linked?.currentUsername || p.username;
         const cleanName = formatCleanUsername(currentName);
+        const safeNameLabel = sanitizeDiscordLinkLabel(cleanName, 'Player');
         const profileUrl = p.userId
             ? `https://osu.ppy.sh/u/${p.userId}`
             : `https://osu.ppy.sh/u/${encodeURIComponent(cleanName)}`;
-        
+
         const modsArr = Array.isArray(p.mods) && p.mods.length > 0 ? p.mods : (p.mod && p.mod !== 'NM' ? [p.mod] : []);
         const modsTag = modsArr.length > 0 ? ` +${modsArr.join('')}` : '';
         const starFloat = parseFloat((p.starRating || p.star || 0.0).toFixed(2));
         const mapTitleShort = p.mapTitle ? (p.mapTitle.length > 40 ? p.mapTitle.substring(0, 37) + '...' : p.mapTitle) : 'Unknown Map';
+        const safeMapLabel = sanitizeDiscordLinkLabel(mapTitleShort, 'Unknown Map');
 
         const modeShort = p.mode ? normalizeGameMode(p.mode) : 'std';
         const ruleset = toOsuApiRuleset(p.mode || 'osu');
@@ -1243,11 +1254,89 @@ function formatPlayerListForDiscord(players) {
         }
 
         const mapTitleFormatted = playUrl
-            ? `[**${mapTitleShort}**](<${playUrl}>)`
-            : `*${mapTitleShort}*`;
+            ? `[**${safeMapLabel}**](<${playUrl}>)`
+            : `*${safeMapLabel}*`;
 
-        return `${medal} [**${cleanName}**](<${profileUrl}>) — **${p.pp}pp** \`[${modeShort}]\`\n┗ ${mapTitleFormatted} \`(${starFloat.toFixed(2)}★${modsTag})\``;
-    }).join('\n');
+        const entry = `${medal} [**${safeNameLabel}**](<${profileUrl}>) — **${p.pp}pp** \`[${modeShort}]\`\n┗ ${mapTitleFormatted} \`(${starFloat.toFixed(2)}★${modsTag})\``;
+        return entry.length > 950 ? `${entry.slice(0, 947)}...` : entry;
+    });
+}
+
+function formatPlayerListForDiscord(players) {
+    const entries = formatPlayerEntriesForDiscord(players);
+    if (entries.length === 0) {
+        return '*Chưa có dữ liệu thi đấu trong khoảng thời gian này.*';
+    }
+    return entries.join('\n');
+}
+
+/**
+ * Chia danh sách dòng leaderboard thành nhiều Discord Embed Field an toàn (<= 1024 ký tự/field)
+ * để tránh DiscordAPIError[50035]: embeds[0].fields[0].value Must be 1024 or fewer in length.
+ */
+export function buildSafeLeaderboardFields(
+    baseTitle,
+    entries,
+    emptyText = '*Chưa có dữ liệu thi đấu trong khoảng thời gian này.*',
+    maxFieldLen = 1000
+) {
+    if (!Array.isArray(entries) || entries.length === 0) {
+        return [{
+            name: String(baseTitle || 'Leaderboard').slice(0, 256),
+            value: String(emptyText).slice(0, 1024),
+            inline: false
+        }];
+    }
+
+    const safeCap = Math.min(1024, Math.max(200, Number(maxFieldLen) || 1000));
+    const chunks = [];
+    let currentLines = [];
+    let currentLen = 0;
+    let startRank = 1;
+
+    for (let i = 0; i < entries.length; i++) {
+        const line = String(entries[i] || '');
+        const normalizedLine = line.length > safeCap ? `${line.slice(0, safeCap - 3)}...` : line;
+        const addedLen = currentLines.length > 0 ? normalizedLine.length + 1 : normalizedLine.length;
+
+        if (currentLines.length > 0 && currentLen + addedLen > safeCap) {
+            chunks.push({
+                startRank,
+                endRank: i,
+                text: currentLines.join('\n')
+            });
+            currentLines = [normalizedLine];
+            currentLen = normalizedLine.length;
+            startRank = i + 1;
+        } else {
+            currentLines.push(normalizedLine);
+            currentLen += addedLen;
+        }
+    }
+
+    if (currentLines.length > 0) {
+        chunks.push({
+            startRank,
+            endRank: entries.length,
+            text: currentLines.join('\n')
+        });
+    }
+
+    if (chunks.length === 1) {
+        return [{
+            name: String(baseTitle || 'Leaderboard').slice(0, 256),
+            value: chunks[0].text,
+            inline: false
+        }];
+    }
+
+    return chunks.map((chunk, idx) => ({
+        name: idx === 0
+            ? `${String(baseTitle || 'Leaderboard')} (#${chunk.startRank}–#${chunk.endRank})`.slice(0, 256)
+            : `🎖️ TIẾP THEO (#${chunk.startRank}–#${chunk.endRank})`.slice(0, 256),
+        value: chunk.text,
+        inline: false
+    }));
 }
 
 /**
@@ -1301,18 +1390,13 @@ export async function buildDailyLeaderboardEmbed(dateStr) {
     const sortedList = getYesterdayLockedTopPlayers(dateStr);
     const yesterdayStr = getYesterdayDateString();
     const isYesterdayRecap = (dateStr === yesterdayStr);
+    const entryLines = formatPlayerEntriesForDiscord(sortedList);
 
     const embed = {
         color: 0xF1C40F, // Vàng kim
         title: `🏆 BẢNG XẾP HẠNG TOP 10 PEAK PP NGÀY ${dateStr}`,
         description: `Tổng hợp Top 10 tuyển thủ có thành tích thi đấu cao nhất phòng 24/7 trong ngày **${dateStr}**!`,
-        fields: [
-            {
-                name: `🥇 TOP 10 PEAK PP NGÀY ${dateStr}`,
-                value: formatPlayerListForDiscord(sortedList),
-                inline: false
-            }
-        ],
+        fields: buildSafeLeaderboardFields(`🥇 TOP 10 PEAK PP NGÀY ${dateStr}`, entryLines),
         footer: {
             text: isYesterdayRecap
                 ? 'Yue AI Daily Leaderboard • Chốt sổ lúc 00:00 (Bảo lưu dữ liệu tới 01:00 AM)'
@@ -1560,6 +1644,7 @@ export function checkAndArchiveMonthlyLeaderboard() {
                             scoreUrl: p.scoreUrl || null,
                             starRating: p.starRating,
                             mods: p.mods,
+                            mode: p.mode || 'std',
                             date: p.date
                         }))
                     };

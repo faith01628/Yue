@@ -25,22 +25,30 @@ export async function runAutoProposalCheck(client) {
 
     const signals = getSignals();
     for (const sig of signals) {
-        const guard = canCreateAutoProposal(sig.topicKey, sig.count, cfg);
+        const guard = canCreateAutoProposal(sig.topicKey, sig, cfg);
         if (!guard.allowed) continue;
+
+        const effectiveSamples = guard.isRegression && Array.isArray(sig.postDoneSamples) && sig.postDoneSamples.length > 0
+            ? sig.postDoneSamples
+            : sig.samples;
 
         const proposalData = await generateUpgradeProposal({
             topic: sig.key || sig.topicKey,
             summary: sig.summary,
             signalCount: sig.count,
-            samples: sig.samples,
-            cfg
+            samples: effectiveSamples,
+            cfg,
+            isRegression: Boolean(guard.isRegression),
+            previousProposal: guard.previousProposal || null,
+            postDoneCount: guard.postDoneCount || 0
         });
 
         const published = await publishProposalToDiscord(client, proposalData, cfg, 'auto');
         if (published) {
             const { recordAutoProposalTimestamp } = await import('./evolutionStore.js');
             recordAutoProposalTimestamp();
-            console.log(`[SelfEvolution] 🧠 Đã tự đề xuất nâng cấp "${published.title}" vào Thread Admin.`);
+            const actionLabel = guard.isRegression ? 'cảnh báo TÁI PHÁT' : 'tự đề xuất nâng cấp';
+            console.log(`[SelfEvolution] 🧠 Đã ${actionLabel} "${published.title}" vào Thread Admin.`);
             return published;
         }
     }

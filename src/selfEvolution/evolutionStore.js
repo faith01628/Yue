@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { safeReadJSON, safeWriteJSON } from '../domains/shared/storage/safeStorage.js';
+import { botConfig } from '../domains/shared/config/botConfig.js';
 
 export const EVOLUTION_DIR = path.resolve('data/evolution');
 export const SIGNALS_FILE = path.join(EVOLUTION_DIR, 'signals.json');
@@ -8,8 +9,11 @@ export const PROPOSALS_FILE = path.join(EVOLUTION_DIR, 'proposals.json');
 export const LESSONS_FILE = path.join(EVOLUTION_DIR, 'lessons.json');
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const SIGNAL_RETENTION_MS = 30 * ONE_DAY_MS;
+const DEFAULT_POST_DONE_GRACE_MS = 30 * 60 * 1000;
 const MAX_SIGNALS = 100;
 const MAX_SAMPLES_PER_SIGNAL = 5;
+const MAX_SAMPLE_LENGTH = 450;
 
 function ensureEvolutionDir() {
     if (!fs.existsSync(EVOLUTION_DIR)) {
@@ -47,15 +51,17 @@ function writeProposalsStore(store) {
 
 /**
  * Ghi nhận 1 tín hiệu thực tế (lỗi lặp lại, thiếu tính năng, nhầm lệnh...)
+ * Nếu chủ đề từng được đánh dấu .done và tái phát sau thời gian ân hạn -> tăng bộ đếm hậu kiểm (postDoneCount).
  */
 export function recordSignal({ type = 'error', key = '', summary = '', source = 'system', sample = '' } = {}) {
     ensureEvolutionDir();
     const topicKey = normalizeTopicKey(key || summary);
     const data = safeReadJSON(SIGNALS_FILE, { items: [] });
-    const items = Array.isArray(data?.items) ? data.items : [];
     const now = Date.now();
+    const items = (Array.isArray(data?.items) ? data.items : [])
+        .filter(i => i && (!i.lastSeenAt || (now - i.lastSeenAt <= SIGNAL_RETENTION_MS)));
 
-    const sampleStr = String(sample || summary || '').trim().slice(0, 300);
+    const sampleStr = String(sample || summary || '').trim().slice(0, MAX_SAMPLE_LENGTH);
     let existing = items.find(i => i.topicKey === topicKey);
 
     if (existing) {
@@ -80,6 +86,29 @@ export function recordSignal({ type = 'error', key = '', summary = '', source = 
         items.push(existing);
     }
 
+    // 🔄 Post-Fix Watch: Kiểm tra nếu lỗi này từng có đề xuất đã bấm .done
+    try {
+        const store = readProposalsStore();
+        const relatedProposal = store.items.find(p => p.topicKey === topicKey);
+        if (relatedProposal && relatedProposal.status === 'done') {
+            const resolvedAt = relatedProposal.resolvedAt || relatedProposal.updatedAt || relatedProposal.createdAt || 0;
+            const graceMs = botConfig.selfEvolution?.postDoneGraceMs ?? DEFAULT_POST_DONE_GRACE_MS;
+            if (now > resolvedAt + graceMs) {
+                existing.postDoneCount = (existing.postDoneCount || 0) + 1;
+                if (sampleStr) {
+                    const prevPostSamples = Array.isArray(existing.postDoneSamples) ? existing.postDoneSamples : [];
+                    if (!prevPostSamples.includes(sampleStr)) {
+                        existing.postDoneSamples = [...prevPostSamples, sampleStr].slice(-MAX_SAMPLES_PER_SIGNAL);
+                    }
+                }
+                relatedProposal.postDoneOccurrences = existing.postDoneCount;
+                relatedProposal.lastRegressionAt = now;
+                relatedProposal.updatedAt = now;
+                writeProposalsStore(store);
+            }
+        }
+    } catch {}
+
     items.sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0));
     const trimmed = items.slice(0, MAX_SIGNALS);
     safeWriteJSON(SIGNALS_FILE, { items: trimmed });
@@ -103,6 +132,11 @@ export function getProposals() {
     return readProposalsStore().items;
 }
 
+export function findProposalById(id) {
+    if (!id) return null;
+    return getProposals().find(p => p.id === id) || null;
+}
+
 export function findProposalByTopic(topicKey) {
     const norm = normalizeTopicKey(topicKey);
     const items = getProposals();
@@ -114,28 +148,56 @@ export function findProposalByThreadId(threadId) {
     return getProposals().find(p => String(p.threadId) === String(threadId)) || null;
 }
 
+export function formatProposalStatusBadge(proposal) {
+    if (!proposal) return 'UNKNOWN';
+    const status = String(proposal.status || 'open').toLowerCase();
+    if (status === 'done') {
+        const resolvedAt = proposal.resolvedAt || proposal.updatedAt || proposal.createdAt || 0;
+        const verifiedAgeMs = 3 * ONE_DAY_MS;
+        if (resolvedAt > 0 && (Date.now() - resolvedAt >= verifiedAgeMs) && !proposal.postDoneOccurrences) {
+            return 'DONE • VERIFIED ✅';
+        }
+        return 'DONE • WATCHING 👀';
+    }
+    if (status === 'reopened') {
+        return `REOPENED 🔄 (x${proposal.reopenCount || 1})`;
+    }
+    return status.toUpperCase();
+}
+
 export function saveProposal(proposal) {
     const store = readProposalsStore();
     const id = proposal.id || `prop_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const existingIdx = store.items.findIndex(p => p.id === id);
+    const prev = existingIdx !== -1 ? store.items[existingIdx] : {};
+
     const record = {
+        ...prev,
+        ...proposal,
         id,
-        topicKey: normalizeTopicKey(proposal.topicKey || proposal.title),
-        title: proposal.title || 'Đề xuất nâng cấp',
-        status: proposal.status || 'open',
-        sourceType: proposal.sourceType || 'auto',
-        channelId: proposal.channelId || null,
-        messageId: proposal.messageId || null,
-        threadId: proposal.threadId || null,
-        analysis: proposal.analysis || '',
-        copyPastePrompt: proposal.copyPastePrompt || '',
-        relatedFiles: Array.isArray(proposal.relatedFiles) ? proposal.relatedFiles : [],
-        createdAt: proposal.createdAt || Date.now(),
+        topicKey: normalizeTopicKey(proposal.topicKey || prev.topicKey || proposal.title),
+        title: proposal.title || prev.title || 'Đề xuất nâng cấp',
+        status: proposal.status || prev.status || 'open',
+        sourceType: proposal.sourceType || prev.sourceType || 'auto',
+        channelId: proposal.channelId ?? prev.channelId ?? null,
+        messageId: proposal.messageId ?? prev.messageId ?? null,
+        threadId: proposal.threadId ?? prev.threadId ?? null,
+        analysis: proposal.analysis ?? prev.analysis ?? '',
+        copyPastePrompt: proposal.copyPastePrompt ?? prev.copyPastePrompt ?? '',
+        relatedFiles: Array.isArray(proposal.relatedFiles) ? proposal.relatedFiles : (prev.relatedFiles || []),
+        reopenCount: proposal.reopenCount ?? prev.reopenCount ?? 0,
+        lastReopenedAt: proposal.lastReopenedAt ?? prev.lastReopenedAt ?? null,
+        resolvedAt: proposal.resolvedAt ?? prev.resolvedAt ?? null,
+        baselineSignalCount: proposal.baselineSignalCount ?? prev.baselineSignalCount ?? 0,
+        postDoneOccurrences: proposal.postDoneOccurrences ?? prev.postDoneOccurrences ?? 0,
+        previousAnalysis: proposal.previousAnalysis ?? prev.previousAnalysis ?? '',
+        previousPrompt: proposal.previousPrompt ?? prev.previousPrompt ?? '',
+        createdAt: proposal.createdAt || prev.createdAt || Date.now(),
         updatedAt: Date.now()
     };
 
-    const idx = store.items.findIndex(p => p.id === id);
-    if (idx !== -1) {
-        store.items[idx] = record;
+    if (existingIdx !== -1) {
+        store.items[existingIdx] = record;
     } else {
         store.items.unshift(record);
     }
@@ -157,6 +219,37 @@ export function updateProposalStatus(idOrThreadId, status, extra = {}) {
 
     writeProposalsStore(store);
     return target;
+}
+
+/**
+ * Đánh dấu đề xuất là DONE và bắt đầu chế độ hậu kiểm (Post-Fix Watch)
+ */
+export function markProposalDone(idOrThreadId, extra = {}) {
+    const now = Date.now();
+    const target = findProposalById(idOrThreadId) || findProposalByThreadId(idOrThreadId);
+    if (!target) return null;
+
+    ensureEvolutionDir();
+    const signalsData = safeReadJSON(SIGNALS_FILE, { items: [] });
+    const signals = Array.isArray(signalsData?.items) ? signalsData.items : [];
+    const matchingSignal = signals.find(s => s.topicKey === target.topicKey);
+    const baselineCount = matchingSignal?.count || 0;
+
+    if (matchingSignal) {
+        matchingSignal.resolvedAt = now;
+        matchingSignal.countAtDone = baselineCount;
+        matchingSignal.postDoneCount = 0;
+        matchingSignal.postDoneSamples = [];
+        safeWriteJSON(SIGNALS_FILE, { items: signals });
+    }
+
+    return updateProposalStatus(target.id, 'done', {
+        resolvedAt: now,
+        baselineSignalCount: baselineCount,
+        postDoneOccurrences: 0,
+        lastRegressionAt: null,
+        ...extra
+    });
 }
 
 export function getDailyAutoProposalTimestamps() {

@@ -7,10 +7,13 @@ import {
     addLesson,
     deleteLesson,
     getProposals,
+    findProposalById,
     findProposalByThreadId,
-    updateProposalStatus
+    updateProposalStatus,
+    markProposalDone,
+    formatProposalStatusBadge
 } from './evolutionStore.js';
-import { generateUpgradeProposal, publishProposalToDiscord } from './proposalGenerator.js';
+import { generateUpgradeProposal, publishProposalToDiscord, buildProposalActionComponents } from './proposalGenerator.js';
 
 function parseArchitectReply(raw) {
     if (!raw) return null;
@@ -40,14 +43,15 @@ async function fetchThreadHistoryText(channel, limit = 25) {
     }
 }
 
-async function synthesizeFinalThreadSpec(message, threadProposal, cfg) {
-    const threadHistory = await fetchThreadHistoryText(message.channel, 25);
-    const { repo, branch, codeContext } = await gatherCodeContextForTopic(`${threadProposal.title} ${threadProposal.analysis}`, cfg);
+async function synthesizeFinalThreadSpec(channel, authorUsername, threadProposal, cfg) {
+    const threadHistory = await fetchThreadHistoryText(channel, 25);
+    const hints = Array.isArray(threadProposal.relatedFiles) ? threadProposal.relatedFiles.join('\n') : '';
+    const { repo, branch, codeContext } = await gatherCodeContextForTopic(`${threadProposal.title} ${threadProposal.analysis}`, cfg, hints);
 
     try {
         const rawRes = await askYue(
             `dev_spec_${threadProposal.id}`,
-            message.author.username,
+            authorUsername,
             'Hãy tổng hợp lại ĐẦY ĐỦ đề xuất ban đầu kết hợp với toàn bộ ý kiến bổ sung và thống nhất mới nhất trong Thread này thành một khối Copy-Paste Prompt [YUE UPGRADE TASK] hoàn chỉnh nhất.',
             null,
             false,
@@ -70,6 +74,59 @@ async function synthesizeFinalThreadSpec(message, threadProposal, cfg) {
     }
 
     return threadProposal.copyPastePrompt;
+}
+
+function buildDoneConfirmationText(graceMinutes = 30) {
+    return `✅ Đã đánh dấu đề xuất này là **DONE** (chuyển sang chế độ hậu kiểm **Post-Fix Watch** 👀)!\n` +
+        `• Tui sẽ không nhắc lại nếu lỗi đã hết.\n` +
+        `• Sau **${graceMinutes} phút** (đủ thời gian ông pull code & restart bot), nếu lỗi này vẫn tái phát thực tế, tui sẽ tự đối chiếu lại code và cảnh báo lại trong Thread này chứ không im lặng bỏ qua nữa.`;
+}
+
+/**
+ * Xử lý nút bấm nhanh (✅ Done | 📋 Xuất Spec | 🚫 Reject) trên tin nhắn đề xuất Self-Evolution
+ */
+export async function handleEvolutionButtonInteraction(interaction, client) {
+    if (!interaction || !interaction.customId) return false;
+    const [action, proposalId] = String(interaction.customId).split(':');
+    if (!['evo_done', 'evo_spec', 'evo_reject'].includes(action)) return false;
+
+    if (!isOwnerUser(interaction.user.id)) {
+        await interaction.reply({ content: '⛔ Chỉ có Katashi mới dùng được nút quản lý kỹ thuật này nha!', ephemeral: true });
+        return true;
+    }
+
+    const cfg = botConfig.selfEvolution || {};
+    const proposal = findProposalById(proposalId) || findProposalByThreadId(interaction.channelId);
+    if (!proposal) {
+        await interaction.reply({ content: '❌ Không tìm thấy dữ liệu đề xuất tương ứng trong kho lưu trữ.', ephemeral: true });
+        return true;
+    }
+
+    if (action === 'evo_done') {
+        markProposalDone(proposal.id);
+        const graceMins = Math.round((cfg.postDoneGraceMs ?? (30 * 60 * 1000)) / 60000);
+        await interaction.reply({ content: buildDoneConfirmationText(graceMins) });
+        return true;
+    }
+
+    if (action === 'evo_reject') {
+        updateProposalStatus(proposal.id, 'rejected');
+        await interaction.reply({ content: '🚫 Đã ghi nhận **REJECT**. Tui sẽ bỏ qua và không tự đề xuất lại chủ đề này.' });
+        return true;
+    }
+
+    if (action === 'evo_spec') {
+        await interaction.deferReply();
+        const finalPrompt = await synthesizeFinalThreadSpec(interaction.channel, interaction.user.username, proposal, cfg);
+        updateProposalStatus(proposal.id, 'discussing', { copyPastePrompt: finalPrompt });
+        await interaction.editReply({
+            content: `📋 **Bản Spec chốt cuối cùng (Copy-Paste ngay):**\n\`\`\`markdown\n${String(finalPrompt).slice(0, 1750)}\n\`\`\``,
+            components: buildProposalActionComponents(proposal.id, false)
+        });
+        return true;
+    }
+
+    return false;
 }
 
 /**
@@ -134,7 +191,11 @@ export async function handleEvolutionMessage(message, client) {
             await message.reply('🧠 Chưa có đề xuất nâng cấp nào được ghi nhận.');
             return true;
         }
-        const lines = items.map(p => `• \`${p.status.toUpperCase()}\` **${p.title}** ${p.threadId ? `(<#${p.threadId}>)` : ''}`).join('\n');
+        const lines = items.map(p => {
+            const badge = formatProposalStatusBadge(p);
+            const postTag = p.postDoneOccurrences > 0 ? ` • tái phát +${p.postDoneOccurrences}` : '';
+            return `• \`${badge}${postTag}\` **${p.title}** ${p.threadId ? `(<#${p.threadId}>)` : ''}`;
+        }).join('\n');
         await message.reply(`🧠 **Danh sách đề xuất nâng cấp gần nhất:**\n${lines}`);
         return true;
     }
@@ -167,8 +228,18 @@ export async function handleEvolutionMessage(message, client) {
     if (!threadProposal || !isBoss) return false;
 
     if (firstWord === '.done') {
-        updateProposalStatus(threadProposal.id, 'done');
-        await message.reply('✅ Đã đánh dấu đề xuất này là **DONE**! Tui sẽ không nhắc lại nó nữa.');
+        markProposalDone(threadProposal.id);
+        const graceMins = Math.round((cfg.postDoneGraceMs ?? (30 * 60 * 1000)) / 60000);
+        await message.reply(buildDoneConfirmationText(graceMins));
+        return true;
+    }
+
+    if (firstWord === '.reopen') {
+        updateProposalStatus(threadProposal.id, 'open', { lastReopenedAt: Date.now() });
+        await message.reply({
+            content: '🔄 Đã mở lại đề xuất này (**OPEN**). Ông có thể trao đổi tiếp hoặc bấm `.spec` để xuất prompt mới!',
+            components: buildProposalActionComponents(threadProposal.id, false)
+        });
         return true;
     }
 
@@ -180,9 +251,12 @@ export async function handleEvolutionMessage(message, client) {
 
     if (firstWord === '.spec') {
         await message.channel.sendTyping();
-        const finalPrompt = await synthesizeFinalThreadSpec(message, threadProposal, cfg);
+        const finalPrompt = await synthesizeFinalThreadSpec(message.channel, message.author.username, threadProposal, cfg);
         updateProposalStatus(threadProposal.id, 'discussing', { copyPastePrompt: finalPrompt });
-        await message.reply(`📋 **Bản Spec chốt cuối cùng (Copy-Paste ngay):**\n\`\`\`markdown\n${String(finalPrompt).slice(0, 1850)}\n\`\`\``);
+        await message.reply({
+            content: `📋 **Bản Spec chốt cuối cùng (Copy-Paste ngay):**\n\`\`\`markdown\n${String(finalPrompt).slice(0, 1750)}\n\`\`\``,
+            components: buildProposalActionComponents(threadProposal.id, false)
+        });
         return true;
     }
 
@@ -191,7 +265,8 @@ export async function handleEvolutionMessage(message, client) {
 
     await message.channel.sendTyping();
     const threadHistory = await fetchThreadHistoryText(message.channel, 12);
-    const { repo, branch, codeContext } = await gatherCodeContextForTopic(`${threadProposal.title} ${content}`, cfg);
+    const hints = Array.isArray(threadProposal.relatedFiles) ? threadProposal.relatedFiles.join('\n') : '';
+    const { repo, branch, codeContext } = await gatherCodeContextForTopic(`${threadProposal.title} ${content}`, cfg, hints);
 
     const rawRes = await askYue(`dev_thread_${threadProposal.id}`, message.author.username, content, null, false, {
         mode: 'dev_architect',

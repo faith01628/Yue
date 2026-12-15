@@ -82,6 +82,7 @@ export async function handleDmChatMessage(client, message) {
         if (!isImage && isFeatureOn('discord', 'naturalLanguageMapRec')) {
             const handledAsMapReq = await handleNaturalLanguageMapRequest(message, userPrompt, runtimeContext);
             if (handledAsMapReq) {
+                appendDmHistory(userId, displayName, 'model', '[Đã gợi ý beatmap osu! theo yêu cầu]');
                 return;
             }
         }

@@ -8,7 +8,9 @@ import {
     getLeaderboardChannelIds,
     addLeaderboardChannel,
     removeLeaderboardChannel,
-    getVNTimeInfo
+    getVNTimeInfo,
+    buildSafeLeaderboardFields,
+    sanitizeDiscordLinkLabel
 } from '../../services/osu/dailyLeaderboardService.js';
 import { toOsuApiRuleset } from '../../services/osu/osuService.js';
 
@@ -131,8 +133,9 @@ export async function handleHistoryLeaderboardCommand(message, args = []) {
 
         const MEDAL_ICONS = ['🥇', '🥈', '🥉', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
 
-        const playerListText = top10.length > 0 ? top10.map((p, idx) => {
+        const entryLines = top10.map((p, idx) => {
             const medal = MEDAL_ICONS[idx] || `${idx + 1}.`;
+            const safeName = sanitizeDiscordLinkLabel(p.username || 'Player', 'Player');
             const profileUrl = p.userId ? `https://osu.ppy.sh/u/${p.userId}` : `https://osu.ppy.sh/u/${encodeURIComponent(p.username)}`;
             const modsArr = Array.isArray(p.mods) && p.mods.length > 0 ? p.mods : [];
             const modsTag = modsArr.length > 0 ? ` +${modsArr.join('')}` : '';
@@ -150,23 +153,25 @@ export async function handleHistoryLeaderboardCommand(message, args = []) {
             } else if (p.beatmapId) {
                 playUrl = `https://osu.ppy.sh/b/${p.beatmapId}`;
             }
+            const rawMapTitle = p.mapTitle || 'Unknown Map';
+            const mapTitleShort = rawMapTitle.length > 40 ? rawMapTitle.substring(0, 37) + '...' : rawMapTitle;
+            const safeMapTitle = sanitizeDiscordLinkLabel(mapTitleShort, 'Unknown Map');
             const mapTitleFormatted = playUrl
-                ? `[**${p.mapTitle || 'Unknown Map'}**](<${playUrl}>)`
-                : `*${p.mapTitle || 'Unknown Map'}*`;
-            return `${medal} [**${p.username}**](<${profileUrl}>) — **${p.pp}pp**\n┗ ${mapTitleFormatted} \`(${(p.starRating || 0).toFixed(2)}★${modsTag})\``;
-        }).join('\n') : '*Không có dữ liệu.*';
+                ? `[**${safeMapTitle}**](<${playUrl}>)`
+                : `*${safeMapTitle}*`;
+            const entry = `${medal} [**${safeName}**](<${profileUrl}>) — **${p.pp}pp**\n┗ ${mapTitleFormatted} \`(${(p.starRating || 0).toFixed(2)}★${modsTag})\``;
+            return entry.length > 950 ? `${entry.slice(0, 947)}...` : entry;
+        });
 
         const embed = {
             color: 0x9B59B6, // Tím lịch sử
             title: `📜 LỊCH SỬ BẢNG XẾP HẠNG TOP 10 THÁNG ${archiveData.month || targetMonth}`,
             description: `Dữ liệu lịch sử đã được lưu trữ tự động vào lúc ${new Date(archiveData.archivedAt || Date.now()).toLocaleDateString('vi-VN')}`,
-            fields: [
-                {
-                    name: `🏆 TOP 10 PEAK PP THÁNG ${archiveData.month || targetMonth}`,
-                    value: playerListText,
-                    inline: false
-                }
-            ],
+            fields: buildSafeLeaderboardFields(
+                `🏆 TOP 10 PEAK PP THÁNG ${archiveData.month || targetMonth}`,
+                entryLines,
+                '*Không có dữ liệu.*'
+            ),
             footer: {
                 text: 'Yue AI Leaderboard History Archive'
             },

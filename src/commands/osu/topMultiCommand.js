@@ -68,8 +68,9 @@ function formatLeaderboardSection(players, isCompact = false) {
             playUrl = `https://osu.ppy.sh/b/${p.beatmapId}`;
         }
 
+        const safeMapTitle = mapTitleStr.replace(/\[/g, '［').replace(/\]/g, '］');
         const mapTitleFormatted = playUrl
-            ? `[**${mapTitleStr}**](<${playUrl}>)`
+            ? `[**${safeMapTitle}**](<${playUrl}>)`
             : `*${mapTitleStr}*`;
 
         const mapInfo = `\n┗ 🎵 ${mapTitleFormatted}${modsStr}${starStr}`;
@@ -94,17 +95,17 @@ function createTopMultiEmbed(activeMode = 'all', botAvatar = null) {
     if (activeMode === 'today') {
         const dailyTop10 = getTopDailyPeakPlayers(10);
         embed.setTitle('🌅 BẢNG XẾP HẠNG TOP 10 PEAK PP — HÔM NAY')
-            .setDescription('📊 *Peak PP cao nhất của người chơi trong các phòng 24/7 hôm nay (Reset lúc 0:00 AM)*\n\n' + formatLeaderboardSection(dailyTop10, false));
+            .setDescription(('📊 *Peak PP cao nhất của người chơi trong các phòng 24/7 hôm nay (Reset lúc 0:00 AM)*\n\n' + formatLeaderboardSection(dailyTop10, false)).slice(0, 4090));
 
     } else if (activeMode === 'weekly') {
         const weeklyTop10 = getTopWeeklyPeakPlayers(10);
         embed.setTitle('📅 BẢNG XẾP HẠNG TOP 10 PEAK PP — 7 NGÀY GẦN NHẤT')
-            .setDescription('📊 *Peak PP cao nhất của người chơi trong 7 ngày qua*\n\n' + formatLeaderboardSection(weeklyTop10, false));
+            .setDescription(('📊 *Peak PP cao nhất của người chơi trong 7 ngày qua*\n\n' + formatLeaderboardSection(weeklyTop10, false)).slice(0, 4090));
 
     } else if (activeMode === 'monthly') {
         const monthlyTop10 = getTopMonthlyPeakPlayers(10);
         embed.setTitle('🗓️ BẢNG XẾP HẠNG TOP 10 PEAK PP — 30 NGÀY GẦN NHẤT')
-            .setDescription('📊 *Peak PP cao nhất của người chơi trong 30 ngày qua*\n\n' + formatLeaderboardSection(monthlyTop10, false));
+            .setDescription(('📊 *Peak PP cao nhất của người chơi trong 30 ngày qua*\n\n' + formatLeaderboardSection(monthlyTop10, false)).slice(0, 4090));
 
     } else {
         // Mode 'all': Tổng hợp gọn gàng cả 3 hạng mục (Top 5 mỗi mục)

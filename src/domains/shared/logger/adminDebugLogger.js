@@ -1,3 +1,4 @@
+import path from 'path';
 import { EmbedBuilder } from 'discord.js';
 import { recordSignal } from '../../../selfEvolution/evolutionStore.js';
 import 'dotenv/config';
@@ -5,6 +6,61 @@ import 'dotenv/config';
 let discordClient = null;
 const lastLogTimeMap = new Map();
 const THROTTLE_MS = 60000;
+
+/**
+ * Trích xuất thông điệp đầu dòng kèm tối đa 2 frame thuộc `src/...js:line:col` từ stack trace
+ * giúp Self-Evolution định vị đúng file & số dòng gây lỗi.
+ */
+export function buildSmartErrorSample(message = '', stack = '') {
+    const rawStack = String(stack || '');
+    const rawMsg = String(message || '').replace(/\s+/g, ' ').trim();
+    const firstLine = rawStack
+        ? rawStack.split('\n').map(l => l.trim()).find(Boolean) || rawMsg
+        : rawMsg;
+
+    const projectFrames = [];
+    const seen = new Set();
+    if (rawStack) {
+        for (const line of rawStack.split('\n')) {
+            const normalizedLine = line.replace(/\\/g, '/');
+            if (normalizedLine.includes('node_modules/')) continue;
+            const m = normalizedLine.match(/(?:^|[\s(]|file:\/\/\/[^)]*?\/)(src\/[^\s:)]+\.js(?::\d+(?::\d+)?)?)/i)
+                || normalizedLine.match(/(src\/[^\s:)]+\.js(?::\d+(?::\d+)?)?)/i);
+            if (m && m[1] && !seen.has(m[1])) {
+                seen.add(m[1]);
+                projectFrames.push(`at ${m[1]}`);
+                if (projectFrames.length >= 2) break;
+            }
+        }
+    }
+
+    const combined = projectFrames.length > 0
+        ? `${firstLine} | ${projectFrames.join(' | ')}`
+        : (firstLine || rawMsg);
+    return combined.slice(0, 450);
+}
+
+export function deriveSignalKey(title = '', message = '', stackSample = '') {
+    const cleanTitle = String(title || '').trim();
+    const isGenericTitle = /^(Unhandled Promise Rejection|Uncaught Exception)/i.test(cleanTitle);
+
+    if (isGenericTitle) {
+        const srcMatch = String(stackSample || '').match(/(src\/[^\s:)]+\.js)/i);
+        if (srcMatch && srcMatch[1]) {
+            return `${cleanTitle} [${path.basename(srcMatch[1])}]`;
+        }
+        const shortMsg = String(message || '')
+            .replace(/\b\d{15,22}\b/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 45);
+        if (shortMsg) {
+            return `${cleanTitle}: ${shortMsg}`;
+        }
+    }
+
+    return cleanTitle || String(message || '').slice(0, 120);
+}
 
 export function setDiscordClientForLogger(client) {
     discordClient = client;
@@ -16,12 +72,14 @@ export async function sendAdminDebugLog(level = 'ERROR', title = '', message = '
 
     if (level === 'ERROR') {
         try {
+            const smartSample = buildSmartErrorSample(message, details?.stack);
+            const signalKey = deriveSignalKey(title, message, smartSample);
             recordSignal({
                 type: 'error',
-                key: title || message,
+                key: signalKey,
                 summary: `${title ? `[${title}] ` : ''}${message || ''}`,
                 source: 'adminDebugLogger',
-                sample: details?.stack ? String(details.stack).split('\n')[0] : message
+                sample: smartSample
             });
         } catch {}
     }
