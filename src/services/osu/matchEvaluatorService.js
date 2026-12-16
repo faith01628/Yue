@@ -62,45 +62,30 @@ export async function recordRoomMatch(matchId, channelName = null) {
         const rawMatch = await getMatchDetails(matchId);
         if (!rawMatch) return null;
 
-        // Trích xuất trận đấu cuối cùng trong danh sách events / games
+        // Trích xuất trận đấu MỚI NHẤT trong danh sách events / games (không lùi về trận cũ nếu trận mới nhất rỗng scores do mọi người đều quit)
         let lastGame = null;
         if (rawMatch.events && Array.isArray(rawMatch.events)) {
-            // Tìm event game mới nhất có dữ liệu scores thực tế (bỏ qua các event chat/host change/settings/other)
             for (let i = rawMatch.events.length - 1; i >= 0; i--) {
                 const ev = rawMatch.events[i];
-                if (ev.game && Array.isArray(ev.game.scores) && ev.game.scores.length > 0) {
+                if (ev.game) {
                     lastGame = ev.game;
                     break;
-                }
-            }
-            // Fallback: nếu chưa có game nào có scores, lấy game mới nhất có object game
-            if (!lastGame) {
-                for (let i = rawMatch.events.length - 1; i >= 0; i--) {
-                    const ev = rawMatch.events[i];
-                    if (ev.game) {
-                        lastGame = ev.game;
-                        break;
-                    }
                 }
             }
         }
 
         // Fallback v1 API structure
-        if (!lastGame && rawMatch.games && Array.isArray(rawMatch.games)) {
-            for (let i = rawMatch.games.length - 1; i >= 0; i--) {
-                const g = rawMatch.games[i];
-                if (Array.isArray(g.scores) && g.scores.length > 0) {
-                    lastGame = g;
-                    break;
-                }
-            }
-            if (!lastGame && rawMatch.games.length > 0) {
-                lastGame = rawMatch.games[rawMatch.games.length - 1];
-            }
+        if (!lastGame && rawMatch.games && Array.isArray(rawMatch.games) && rawMatch.games.length > 0) {
+            lastGame = rawMatch.games[rawMatch.games.length - 1];
         }
 
         if (!lastGame) {
             console.log(`[MatchEvaluator] ℹ️ Không tìm thấy chi tiết game cho Match ID ${matchId}`);
+            return null;
+        }
+
+        if (!Array.isArray(lastGame.scores) || lastGame.scores.length === 0) {
+            console.log(`[MatchEvaluator] ℹ️ Game mới nhất của Match ID ${matchId} không có điểm số (có thể mọi người đã quit giữa trận).`);
             return null;
         }
 
@@ -167,7 +152,8 @@ export async function recordRoomMatch(matchId, channelName = null) {
             } else if (s.rank !== undefined && s.rank !== null) {
                 isPassed = (String(s.rank).toUpperCase() !== 'F');
             } else {
-                isPassed = totalScore > 50000;
+                // Không có trường xác nhận pass hay rank -> mặc định false để tránh tính nhầm lượt quit giữa/cuối trận
+                isPassed = false;
             }
 
             // Nếu s.rank là 'F', chắc chắn là Fail/Quit bất kể trường nào

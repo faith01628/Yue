@@ -455,15 +455,17 @@ export async function recordMatchDailyPeakPP(matchSummary) {
             continue;
         }
 
+        const hasRxOrAp = modsArray.some(m => /^(RX|RELAX|AP|AUTOPILOT)$/i.test(String(m)));
+
         let verified = null;
-        // Chỉ cần gọi verifyPlayPP nếu map không phải unranked (vì osu! Bancho không lưu .rs cho unranked)
-        if (!isUnranked) {
+        // Chỉ bỏ qua bước verify .rs đối với mod RX/AP (vì osu! không lưu .rs cho RX/AP; map Unranked pass vẫn có trên .rs)
+        if (!hasRxOrAp) {
             verified = await verifyPlayPP(beatmapId, scoreObj, scoreMode, cleanName);
         }
 
         let realPp = 0;
         let isVerified = false;
-        let source = isUnranked ? 'rosu-pp (unranked)' : 'rosu-pp (match fallback)';
+        let source = hasRxOrAp ? 'rosu-pp (RX/AP)' : 'official (.rs)';
 
         if (verified && typeof verified.pp === 'number' && verified.pp > 0) {
             realPp = verified.pp;
@@ -478,14 +480,17 @@ export async function recordMatchDailyPeakPP(matchSummary) {
 
             const diffRatio = realPp > 0 ? Math.abs(localPp - realPp) / realPp : 0;
             console.log(`[Leaderboard .rs Check] 🎯 ${cleanName}: PP lọc cục bộ ${localPp}pp ➔ PP thực tế (.rs) ${realPp}pp [${verified.source}, sai số ${(diffRatio * 100).toFixed(2)}%]`);
-        } else {
-            // Map Unranked (osu! không lưu .rs) hoặc .rs API bị delay/lỗi mạng:
-            // Dùng PP đã tính chuẩn bằng rosu-pp từ dữ liệu trận đấu (300/100/50, combo, misses)
+        } else if (hasRxOrAp) {
+            // Ngoại lệ RX/AP: chỉ chấp nhận khi đã pass thật (passed === true) và tính được PP từ rosu-pp
             if (localPp > 0) {
                 realPp = localPp;
                 isVerified = false;
-                console.log(`[Leaderboard] ℹ️ ${isUnranked ? 'Map Unranked' : 'Không lấy được .rs kịp thời'}, áp dụng PP tính từ match cho ${cleanName}: ${realPp}pp (${source}) trên ${beatmapTitle}`);
+                console.log(`[Leaderboard] ℹ️ Ngoại lệ mod RX/AP, lưu PP tính từ match cho ${cleanName}: ${realPp}pp (${source}) trên ${beatmapTitle}`);
             }
+        } else {
+            // Không tìm thấy score trên .rs (kể cả map Ranked hay Unranked) -> có thể đã quit/fail/chưa submit -> BỎ QUA
+            console.warn(`[Leaderboard Verify] ⚠️ Bỏ qua ${cleanName} trên ${beatmapTitle}: không tìm thấy score hợp lệ trên .rs (có thể đã quit/fail).`);
+            continue;
         }
 
         if (!realPp || realPp <= 0) {
@@ -493,9 +498,9 @@ export async function recordMatchDailyPeakPP(matchSummary) {
             continue;
         }
 
-        // 🌟 CHỈ CẬP NHẬT NẾU PP THỰC TẾ CAO HƠN PEAK PP CŨ TRONG NGÀY (hoặc bản ghi cũ chưa verified)
+        // 🌟 CHỈ CẬP NHẬT NẾU PP THỰC TẾ CAO HƠN PEAK PP CŨ TRONG NGÀY (hoặc nâng cấp bản ghi cũ chưa verified bằng điểm đã verified)
         const isSameMapAsStored = existingRecord && String(existingRecord.beatmapId) === String(beatmapId);
-        if (!existingRecord || realPp > existingRecord.pp || (existingRecord.verified !== true && isSameMapAsStored)) {
+        if (!existingRecord || realPp > existingRecord.pp || (existingRecord.verified !== true && isSameMapAsStored && isVerified)) {
             const modStr = modsArray.length > 0 ? modsArray.join('') : 'NM';
             const starFloat = parseFloat(localStars.toFixed(2));
             const modsTag = modsArray.length > 0 ? ` +${modStr}` : '';
